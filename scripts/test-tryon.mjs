@@ -383,5 +383,80 @@ console.log("\nBasis");
   check(orthonormal(d), "degenerate input still gives a basis");
 }
 
+/*
+ * A real hand, not a drawn one: MediaPipe's landmarks from a client's photo
+ * of their LEFT hand with its BACK to the (rear) camera, fingers up. MediaPipe
+ * labelled it "Left" at 0.99, which under the label rule means a right-looking
+ * hand, so the back of the hand was computed as facing AWAY and the ring head
+ * went on the palm side. The hand's own shape (thumb base and finger curl on
+ * the palm side) must win over that label.
+ */
+console.log("\nA real back-of-hand photo");
+{
+  const world = [
+    [-0.0194, 0.068, 0.0313],
+    [0.0123, 0.052, 0.0214],
+    [0.0349, 0.0383, 0.0176],
+    [0.0547, 0.0188, 0.0049],
+    [0.0716, 0.0051, -0.0024],
+    [0.0163, 0.0031, -0.004],
+    [0.0315, -0.0134, -0.0051],
+    [0.0402, -0.0295, 0.0083],
+    [0.0459, -0.0424, 0.0229],
+    [0.0002, -0.0018, -0.0017],
+    [0.012, -0.0298, 0.0008],
+    [0.0151, -0.0506, 0.008],
+    [0.0212, -0.0677, 0.0261],
+    [-0.0113, -0.0035, 0.0022],
+    [-0.0063, -0.0265, 0.0061],
+    [-0.0036, -0.0461, 0.014],
+    [0.0016, -0.0628, 0.024],
+    [-0.025, 0.0019, 0.0127],
+    [-0.0322, -0.0155, 0.0138],
+    [-0.0369, -0.0312, 0.0172],
+    [-0.0396, -0.0423, 0.0141],
+  ].map(([x, y, z]) => ({ x, y, z }));
+  const image = [
+    [0.2162, 0.6033, 0],
+    [0.4095, 0.5952, -0.0547],
+    [0.557, 0.5485, -0.0772],
+    [0.6579, 0.4959, -0.0908],
+    [0.7585, 0.4673, -0.1032],
+    [0.4542, 0.4539, -0.0628],
+    [0.5333, 0.3869, -0.0817],
+    [0.5774, 0.3449, -0.0932],
+    [0.6074, 0.3123, -0.1043],
+    [0.3528, 0.434, -0.054],
+    [0.405, 0.3503, -0.0748],
+    [0.4355, 0.2973, -0.0925],
+    [0.4502, 0.2594, -0.1072],
+    [0.2564, 0.4327, -0.0484],
+    [0.2815, 0.3562, -0.0787],
+    [0.3047, 0.3062, -0.1104],
+    [0.3189, 0.2697, -0.1334],
+    [0.1704, 0.4431, -0.0448],
+    [0.1229, 0.3903, -0.085],
+    [0.0965, 0.3529, -0.1143],
+    [0.0766, 0.3221, -0.1318],
+  ].map(([x, y, z]) => ({ x, y, z }));
+  const label = rightInImageFromLabel("Left");
+  for (const mirrored of [false, true]) {
+    const f = { stageW: 739, stageH: 1600, videoW: 739, videoH: 1600, mirrored };
+    const dirs = mapDirs(f, world);
+    const n = dorsalNormal(dirs, label, mirrored);
+    check(
+      n.z > 0.5,
+      `back of the hand faces the camera despite the label${mirrored ? " (mirrored)" : ""}`,
+      fmt(n.z),
+    );
+    const ring = ringAnchor(mapPoints(f, image), dirs, "ring", label, mirrored);
+    check(
+      ring.dorsalFacing > 0.5 && ring.zAxis.z > 0.5,
+      `the ring's head faces the camera, on top of the finger${mirrored ? " (mirrored)" : ""}`,
+      fmt(ring.zAxis.z),
+    );
+  }
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nAll try-on checks passed");
 process.exit(fail ? 1 : 0);

@@ -185,8 +185,63 @@ export const WRIST_HALF_DEPTH = 0.3;
 export function dorsalNormal(dirs: readonly Pt[], rightInImage: boolean, mirrored: boolean): Pt {
   const a = sub(dirs[HAND.INDEX_MCP], dirs[HAND.WRIST]);
   const b = sub(dirs[HAND.PINKY_MCP], dirs[HAND.WRIST]);
+  const n = norm(cross(a, b), v(0, 0, 1));
+
+  /*
+   * Read which side is the palm from the hand's own 3D shape first.
+   *
+   * The left/right label is not good enough for this. MediaPipe's handedness
+   * classifier is trained mostly on palms toward the camera, and with the
+   * BACK of the hand toward it (exactly how anyone tries a ring on) it can
+   * call the wrong hand with full confidence: on a real back-of-hand photo
+   * from a client it said "Left" at 0.99, the label rule put the back of the
+   * hand facing away, and every ring went on with its head on the palm side.
+   *
+   * The 3D landmarks say it without any label, two ways:
+   *  - the thumb's base (CMC, MCP) sits on the palm side of the knuckles;
+   *  - fingers curl toward the palm, so the DIPs and tips sit palm-side of
+   *    the line from each knuckle to its middle joint.
+   * Both are measured against the knuckle plane's normal n and summed. A
+   * reflection (the mirrored selfie view) flips n and every offset together,
+   * so the answer is right in either view.
+   *
+   * Only a hand that is truly flat with the thumb in plane gives no answer;
+   * then the label decides, as before.
+   */
+  const evidence = palmSideEvidence(dirs, n) / Math.max(len(a), 1e-9);
+  if (Math.abs(evidence) > 0.1) return evidence > 0 ? mul(n, -1) : n;
+
   const sign = (rightInImage ? -1 : 1) * (mirrored ? -1 : 1);
   return norm(mul(cross(a, b), sign), v(0, 0, 1));
+}
+
+/** Finger chains, knuckle to tip: MCP, PIP, DIP, TIP. */
+const CHAINS: [number, number, number, number][] = [
+  [5, 6, 7, 8],
+  [9, 10, 11, 12],
+  [13, 14, 15, 16],
+  [17, 18, 19, 20],
+];
+
+/**
+ * How far the thumb's base and the curl of the fingers lie along `n`, summed.
+ * Positive when `n` points to the palm side. In the units of `dirs`.
+ */
+export function palmSideEvidence(dirs: readonly Pt[], n: Pt): number {
+  const w = dirs[HAND.WRIST];
+  // The thumb's carpometacarpal and metacarpophalangeal joints.
+  let e = dot(sub(dirs[1], w), n) + dot(sub(dirs[HAND.THUMB_MCP], w), n);
+  for (const [mcp, pip, dip, tip] of CHAINS) {
+    const along = sub(dirs[pip], dirs[mcp]);
+    const l2 = dot(along, along);
+    if (!(l2 > 0)) continue;
+    for (const j of [dip, tip]) {
+      const d = sub(dirs[j], dirs[mcp]);
+      const off = sub(d, mul(along, dot(d, along) / l2));
+      e += dot(off, n);
+    }
+  }
+  return e;
 }
 
 /** Converts MediaPipe's handedness label (raw frame) to on-image chirality. */
