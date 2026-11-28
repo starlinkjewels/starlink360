@@ -53,7 +53,8 @@ interface Part {
   /** Mesh space → the studio's display frame (+Y up, +Z toward the viewer). */
   matrix: THREE.Matrix4;
   gem: boolean;
-  /** Stones only: the traced-material inputs. */
+  /** Stones only: the colour the file gave it, and the traced-material inputs. */
+  color?: string;
   bvh?: MeshBVHUniformStruct;
   absorbRef?: number;
   epsilon?: number;
@@ -73,15 +74,109 @@ export interface PreparedStudioPiece {
 
 const SAMPLE = 40_000;
 
+/** A mesh's triangles as index triples, whether or not it is indexed. */
+function triangles(geometry: THREE.BufferGeometry): ArrayLike<number> | null {
+  const pos = geometry.getAttribute("position");
+  if (!pos || pos.count < 3) return null;
+  const index = geometry.getIndex();
+  if (index) return index.array;
+  const seq = new Uint32Array(pos.count - (pos.count % 3));
+  for (let i = 0; i < seq.length; i++) seq[i] = i;
+  return seq;
+}
+
+/** Surface area in the display frame (uniform scale assumed, as CAD is). */
+function surfaceArea(geometry: THREE.BufferGeometry, matrix: THREE.Matrix4): number {
+  const pos = geometry.getAttribute("position");
+  const tri = triangles(geometry);
+  if (!pos || !tri) return 0;
+  const a = new THREE.Vector3(),
+    b = new THREE.Vector3(),
+    c = new THREE.Vector3();
+  let area = 0;
+  for (let t = 0; t + 2 < tri.length; t += 3) {
+    a.fromBufferAttribute(pos, tri[t]);
+    b.fromBufferAttribute(pos, tri[t + 1]).sub(a);
+    c.fromBufferAttribute(pos, tri[t + 2]).sub(a);
+    area += b.cross(c).length() / 2;
+  }
+  const k = matrix.getMaxScaleOnAxis();
+  return area * k * k;
+}
+
+/**
+ * Points spread evenly over the SURFACE, not one per vertex.
+ *
+ * The fits below measure the piece's shape from these points, and vertex
+ * density says nothing about shape: a CAD ring's smooth band has few
+ * vertices and its head (prongs, gallery, stone seat) a great many. Sampled
+ * per vertex, the head outvoted the band, so the finger direction, the hole
+ * and the size were all read off the head, and a ring went on across the
+ * hand at several times its size. Sampled by area, the band counts for what
+ * it is. Deterministic, so the same piece always fits the same way.
+ */
 function samplePoints(geometry: THREE.BufferGeometry, matrix: THREE.Matrix4, budget: number) {
   const pos = geometry.getAttribute("position");
+  const tri = triangles(geometry);
   const out: THREE.Vector3[] = [];
-  if (!pos || pos.count === 0) return out;
-  const step = Math.max(1, Math.floor(pos.count / budget));
-  for (let i = 0; i < pos.count; i += step) {
-    out.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(matrix));
+  if (!pos || !tri || budget <= 0) return out;
+  const n = Math.floor(tri.length / 3);
+  const cum = new Float64Array(n);
+  const a = new THREE.Vector3(),
+    b = new THREE.Vector3(),
+    c = new THREE.Vector3();
+  let total = 0;
+  for (let t = 0; t < n; t++) {
+    a.fromBufferAttribute(pos, tri[t * 3]);
+    b.fromBufferAttribute(pos, tri[t * 3 + 1]).sub(a);
+    c.fromBufferAttribute(pos, tri[t * 3 + 2]).sub(a);
+    total += b.cross(c).length() / 2;
+    cum[t] = total;
+  }
+  if (!(total > 0)) return out;
+  let seed = 0x2f6b3a1d;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let r = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let k = 0; k < budget; k++) {
+    const target = rand() * total;
+    let lo = 0,
+      hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] < target) lo = mid + 1;
+      else hi = mid;
+    }
+    let u = rand(),
+      v = rand();
+    if (u + v > 1) {
+      u = 1 - u;
+      v = 1 - v;
+    }
+    a.fromBufferAttribute(pos, tri[lo * 3]);
+    b.fromBufferAttribute(pos, tri[lo * 3 + 1]);
+    c.fromBufferAttribute(pos, tri[lo * 3 + 2]);
+    out.push(
+      new THREE.Vector3()
+        .addScaledVector(a, 1 - u - v)
+        .addScaledVector(b, u)
+        .addScaledVector(c, v)
+        .applyMatrix4(matrix),
+    );
   }
   return out;
+}
+
+/** A stone's colour from its mesh name (`gem-rrggbb`, as the 3dm loader names
+ *  them); colourless when there is none, or when it is near black. */
+function stoneColorOf(name: string): string {
+  const m = /gem-([0-9a-f]{6})/i.exec(name);
+  if (!m) return "#ffffff";
+  const c = new THREE.Color(`#${m[1]}`);
+  return Math.max(c.r, c.g, c.b) < 0.09 ? "#ffffff" : `#${m[1].toLowerCase()}`;
 }
 
 /**
@@ -100,21 +195,27 @@ export async function prepareStudioPiece(src: StudioPieceSource): Promise<Prepar
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh && mesh.geometry?.getAttribute("position")) meshes.push(mesh);
   });
-  const total = meshes.reduce((n, m) => n + m.geometry.getAttribute("position").count, 0) || 1;
+  const matrices = meshes.map((mesh) =>
+    display.clone().multiply(rootInverse.clone().multiply(mesh.matrixWorld)),
+  );
+  const areas = meshes.map((mesh, i) => surfaceArea(mesh.geometry, matrices[i]));
+  const total = areas.reduce((n, a) => n + a, 0) || 1;
 
   const parts: Part[] = [];
   const metalPoints: THREE.Vector3[] = [];
   const gemPoints: THREE.Vector3[] = [];
   await Promise.all(
-    meshes.map(async (mesh) => {
-      const matrix = display.clone().multiply(rootInverse.clone().multiply(mesh.matrixWorld));
+    meshes.map(async (mesh, i) => {
+      const matrix = matrices[i];
       const gem = /gem|stone|diamond/i.test(mesh.name);
-      const budget = Math.max(
-        500,
-        Math.round((SAMPLE * mesh.geometry.getAttribute("position").count) / total),
-      );
+      const budget = Math.max(300, Math.round((SAMPLE * areas[i]) / total));
       (gem ? gemPoints : metalPoints).push(...samplePoints(mesh.geometry, matrix, budget));
-      const part: Part = { geometry: mesh.geometry, matrix, gem };
+      const part: Part = {
+        geometry: mesh.geometry,
+        matrix,
+        gem,
+        color: gem ? stoneColorOf(mesh.name) : undefined,
+      };
       if (gem) {
         const tree = await buildBVH(bvhSource(mesh.geometry), { strategy: SAH });
         part.bvh = new MeshBVHUniformStruct();

@@ -39,6 +39,7 @@ import {
   type Kit,
 } from "./jewelry";
 import { buildStudioPieces, type PreparedStudioPiece } from "./studioFit";
+import { FILE_STONES } from "./handoff";
 import { categoryById, type Category, type TrackerKind } from "./catalog";
 import { loadTracker, type Tracker } from "./landmarkers";
 import { DEFAULT_LIGHTING, environmentById } from "@/components/jewelry/lighting";
@@ -494,10 +495,22 @@ export class TryOnEngine {
     const stones = this.stones;
     this.pieces = studio
       ? buildStudioPieces(studio, category, chain, this.kit, (part) =>
-          stones.makeTraced(gemId, part.bvh!, {
-            absorbRef: part.absorbRef ?? 4,
-            epsilon: part.epsilon ?? 5e-4,
-          }),
+          /*
+           * FILE_STONES keeps each stone as the file set it (the 3dm's stone
+           * colours, as the studio shows them): a diamond's optics in the
+           * stone's own colour. Any other choice recolours every stone.
+           */
+          gemId === FILE_STONES
+            ? stones.makeTraced(
+                "diamond",
+                part.bvh!,
+                { absorbRef: part.absorbRef ?? 4, epsilon: part.epsilon ?? 5e-4 },
+                part.color,
+              )
+            : stones.makeTraced(gemId, part.bvh!, {
+                absorbRef: part.absorbRef ?? 4,
+                epsilon: part.epsilon ?? 5e-4,
+              }),
         )
       : buildPieces({ category, style, carat, chain }, this.kit);
     this.swings = this.pieces.map((p) =>

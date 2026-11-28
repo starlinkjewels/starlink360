@@ -33,7 +33,7 @@ import type { ChainLength } from "@/components/tryon/jewelry";
 import { BACKDROPS, backdropById } from "@/components/tryon/backdrops";
 import { gemById, metalById } from "@/components/jewelry/library";
 import { downloadBlob } from "@/components/jewelry/studio";
-import { getTryOnHandoff } from "@/components/tryon/handoff";
+import { FILE_STONES, getTryOnHandoff } from "@/components/tryon/handoff";
 import type { PreparedStudioPiece, StudioPieceSource } from "@/components/tryon/studioFit";
 
 const TryOnStage = lazy(() => import("@/components/tryon/TryOnStage"));
@@ -43,13 +43,25 @@ interface TryOnSearch {
   debug?: boolean;
   /** The studio piece's file link, so a reload can load it again. */
   file?: string;
+  /** The rest of the studio's link, kept for the way back (StudioLink). */
+  name?: string;
+  ref?: string;
+  embed?: boolean;
+  key?: string;
 }
+
+const text = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
 
 export const Route = createFileRoute("/try-on")({
   validateSearch: (s: Record<string, unknown>): TryOnSearch => ({
     category: CATEGORIES.some((c) => c.id === s.category) ? (s.category as Category) : undefined,
     debug: s.debug === true || s.debug === 1 || s.debug === "1" || s.debug === "true" || undefined,
-    file: typeof s.file === "string" && s.file.trim() ? s.file.trim().slice(0, 2048) : undefined,
+    file: text(s.file, 2048),
+    name: text(s.name, 60),
+    ref: text(s.ref, 40),
+    embed: s.embed === true || s.embed === 1 || s.embed === "1" || s.embed === "true" || undefined,
+    key: text(s.key, 40),
   }),
   head: () => ({
     meta: [
@@ -185,8 +197,13 @@ function TryOn() {
   }, [studioSrc]);
 
   const wearingStudio = useStudio && prepared !== null;
-  const [metalId, setMetalId] = useState(TRYON_METALS[0]);
-  const [gemId, setGemId] = useState(TRYON_GEMS[0]);
+  // The metal and stones the studio showed, so the piece looks the same here.
+  const [metalId, setMetalId] = useState(
+    () => (handoff?.kind === "studio" && handoff.metalId) || TRYON_METALS[0],
+  );
+  const [gemId, setGemId] = useState<string>(() =>
+    handoff?.kind === "studio" || (!handoff && search.file) ? FILE_STONES : TRYON_GEMS[0],
+  );
   const [fit, setFit] = useState(1);
   const [finger, setFinger] = useState<Finger>("ring");
   const [chain, setChain] = useState<ChainLength>("princess");
@@ -407,6 +424,18 @@ function TryOn() {
         <header className="absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-3 pb-6 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <Link
             to="/"
+            /*
+             * Back to the studio as it was: the same file, name, embed mode and
+             * key. Without them this went to the bare studio, which loads the
+             * built-in solitaire, and the client's own piece was lost.
+             */
+            search={{
+              file: search.file,
+              name: search.name,
+              ref: search.ref,
+              embed: search.embed,
+              key: search.key,
+            }}
             className="inline-flex items-center gap-1.5 rounded-full bg-black/40 px-3 py-1.5 text-xs text-white/85 backdrop-blur hover:bg-black/60"
           >
             <ArrowLeft className="size-3.5" /> Studio
@@ -616,8 +645,27 @@ function TryOn() {
           </Field>
 
           {showStone && (
-            <Field label="Stone" value={gemById(gemId)?.name}>
+            <Field
+              label="Stone"
+              value={gemId === FILE_STONES ? "As in file" : gemById(gemId)?.name}
+            >
               <div className="flex gap-2">
+                {wearingStudio && (
+                  /*
+                   * The stones exactly as the file set them, each in its own
+                   * colour (a yellow centre stone stays yellow), as the studio
+                   * shows them. Selected by default for a studio piece.
+                   */
+                  <Swatch
+                    on={gemId === FILE_STONES}
+                    color={
+                      prepared?.parts.find((pt) => pt.gem && pt.color && pt.color !== "#ffffff")
+                        ?.color ?? "#ffffff"
+                    }
+                    label="As in file"
+                    onClick={() => setGemId(FILE_STONES)}
+                  />
+                )}
                 {TRYON_GEMS.map((id) => {
                   const g = gemById(id)!;
                   return (

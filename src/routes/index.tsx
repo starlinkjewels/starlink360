@@ -79,7 +79,7 @@ import {
 import { LoadingOverlay } from "@/components/jewelry/LoadingOverlay";
 import { UploadPiece, type UploadStatus } from "@/components/jewelry/UploadPiece";
 import { downloadBlob } from "@/components/jewelry/studio";
-import { setTryOnHandoff } from "@/components/tryon/handoff";
+import { getTryOnHandoff, setTryOnHandoff } from "@/components/tryon/handoff";
 import { estimateDecodeMs, useSmoothProgress } from "@/hooks/useSmoothProgress";
 
 const Viewer = lazy(() => import("@/components/jewelry/Viewer"));
@@ -195,10 +195,26 @@ function Index() {
    * for the first few seconds, and kept seeing it if the link failed.
    */
   const { file: initialFileUrl } = Route.useSearch();
-  const [product, setProduct] = useState<Product>(() =>
-    initialFileUrl ? LINK_PENDING : products[0],
+  /*
+   * Back from the try-on: the piece is still in memory (tryon/handoff.ts),
+   * so the studio reopens on it at once, in the metal and orientation it had,
+   * instead of downloading and decoding it again or, worse, falling back to
+   * the built-in solitaire. Only when it is the same piece: the same link, or
+   * an upload when there is no link.
+   */
+  const [restored] = useState(() => {
+    const h = getTryOnHandoff();
+    if (h?.kind !== "studio" || !h.product) return null;
+    return (initialFileUrl ? h.fileUrl === initialFileUrl : !h.fileUrl) ? h : null;
+  });
+  const [product, setProduct] = useState<Product>(
+    () => restored?.product ?? (initialFileUrl ? LINK_PENDING : products[0]),
   );
-  const [finish, setFinish] = useState<Finish>(finishes[0]);
+  const productRef = useRef(product);
+  productRef.current = product;
+  const [finish, setFinish] = useState<Finish>(
+    () => (restored?.metalId && finishById(restored.metalId)) || finishes[0],
+  );
   const [resetSignal, setResetSignal] = useState(0);
   const [mounted, setMounted] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -232,7 +248,9 @@ function Index() {
    * "reset" is a delete rather than a stored copy of the original — the file
    * stays the source of truth for anything untouched.
    */
-  const [cameraSettings, setCameraSettings] = useState<CameraSettings>(DEFAULT_CAMERA);
+  const [cameraSettings, setCameraSettings] = useState<CameraSettings>(() =>
+    restored ? { ...DEFAULT_CAMERA, upAxis: restored.piece.upAxis } : DEFAULT_CAMERA,
+  );
   /*
    * Where the camera is, as it moves. Only used to fill the Position fields, so
    * a stale value costs nothing — which is why the viewer publishes it on a
@@ -1033,7 +1051,7 @@ function Index() {
    * matters: swapping pieces mid-download would otherwise let the first fetch
    * finish later and overwrite the second.
    */
-  const { file: fileUrl, name: linkName, ref: linkRef, embed } = Route.useSearch();
+  const { file: fileUrl, name: linkName, ref: linkRef, embed, key: linkKey } = Route.useSearch();
   // Hidden everywhere by default — on the plain route and behind a ?file= link
   // alike. Only a passphrase the server accepts brings it back.
   const { canUpload } = Route.useLoaderData();
@@ -1059,16 +1077,20 @@ function Index() {
             (product.object.userData as { detectedMMPerUnit?: number }).detectedMMPerUnit ?? null,
         },
         fileUrl: product.id === `link-${fileUrl}` ? fileUrl : undefined,
+        product,
+        metalId: finish.id,
       });
     } else if (product.procedural) {
       setTryOnHandoff({ kind: "catalogue", spec: product.procedural });
     } else {
       setTryOnHandoff(null);
     }
-  }, [product, cameraSettings.upAxis, fileUrl]);
+  }, [product, cameraSettings.upAxis, fileUrl, finish.id]);
 
   useEffect(() => {
     if (!fileUrl) return;
+    // Already on the stage (restored on the way back from the try-on).
+    if (productRef.current.id === `link-${fileUrl}`) return;
     const abort = new AbortController();
     let live = true;
 
@@ -1162,11 +1184,16 @@ function Index() {
         onOpen={() => projectFile.current?.click()}
         onUpload={canUpload ? () => setShowUpload(true) : undefined}
         canUpload={canUpload}
-        tryOnFile={
-          fileUrl && (product === LINK_PENDING || product.id === `link-${fileUrl}`)
-            ? fileUrl
-            : undefined
-        }
+        tryOnSearch={{
+          file:
+            fileUrl && (product === LINK_PENDING || product.id === `link-${fileUrl}`)
+              ? fileUrl
+              : undefined,
+          name: linkName,
+          ref: linkRef,
+          embed,
+          key: linkKey,
+        }}
       />
       {/*
         The picker lives here rather than in the top bar so it survives every

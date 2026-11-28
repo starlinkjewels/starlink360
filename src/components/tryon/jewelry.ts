@@ -107,9 +107,11 @@ export class StoneMaterials {
     gemId: string,
     bvh: MeshBVHUniformStruct,
     scale?: { absorbRef: number; epsilon: number },
+    /** The stone's own colour (from its file), over the gem's. */
+    color?: string,
   ): THREE.Material {
     const gem = gemById(gemId) ?? gemById("diamond")!;
-    const spec = resolveGem(gem);
+    const spec = resolveGem(gem, color ? { color } : undefined);
 
     if (spec.transmission < 0.5) {
       const opaque = new THREE.MeshPhysicalMaterial({

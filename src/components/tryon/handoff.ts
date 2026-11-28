@@ -1,5 +1,19 @@
 import type { StudioPieceSource } from "./studioFit";
 import type { ProceduralSpec } from "./studioPieces";
+import type { Product } from "@/data/products";
+
+/**
+ * The studio's own link parameters, carried to the try-on and back, so the
+ * studio reopens exactly as it was (same file, name, embed mode, key) rather
+ * than falling back to the built-in piece.
+ */
+export interface StudioLink {
+  file?: string;
+  name?: string;
+  ref?: string;
+  embed?: boolean;
+  key?: string;
+}
 
 /*
  * The piece on the studio's stage, handed to the try-on.
@@ -11,10 +25,27 @@ import type { ProceduralSpec } from "./studioPieces";
  * also carries a `?file=` when the piece came from one.
  */
 export type TryOnHandoff =
-  /** A loaded file. */
-  | { kind: "studio"; piece: StudioPieceSource; fileUrl?: string }
+  /**
+   * A loaded file. `product` is the studio's own record of it, kept so that
+   * coming back from the try-on restores the piece from memory, without
+   * downloading or decoding it again; `metalId` is the metal it was shown in.
+   */
+  | {
+      kind: "studio";
+      piece: StudioPieceSource;
+      fileUrl?: string;
+      product?: Product;
+      metalId?: string;
+    }
   /** The built-in piece, which is one of the try-on's own catalogue pieces. */
   | { kind: "catalogue"; spec: ProceduralSpec };
+
+/**
+ * The stone choice that keeps every stone as its file set it (a yellow centre
+ * stone stays yellow). Here rather than in studioFit.ts so the try-on page can
+ * use it without loading the 3D code up front.
+ */
+export const FILE_STONES = "file";
 
 let current: TryOnHandoff | null = null;
 

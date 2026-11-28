@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { FolderOpen, RotateCcw, Save, Sparkles, Upload, X } from "lucide-react";
 import { SECTIONS, sectionById } from "./sections";
+import type { StudioLink } from "@/components/tryon/handoff";
 
 /*
  * The application frame.
@@ -23,7 +24,7 @@ export function TopBar({
   onUpload,
   canUpload,
   saving,
-  tryOnFile,
+  tryOnSearch,
 }: {
   onReset: () => void;
   onSave?: () => void;
@@ -31,8 +32,11 @@ export function TopBar({
   onUpload?: () => void;
   canUpload: boolean;
   saving?: boolean;
-  /** The piece's file link, so the try-on can load it again after a reload. */
-  tryOnFile?: string;
+  /**
+   * The studio's link parameters, carried to the try-on (so it can load the
+   * piece again after a reload) and back (so the studio reopens as it was).
+   */
+  tryOnSearch?: StudioLink;
 }) {
   return (
     <header className="topbar">
@@ -43,7 +47,9 @@ export function TopBar({
       <div className="topbar-actions">
         <Link
           to="/try-on"
-          search={tryOnFile ? { file: tryOnFile } : {}}
+          search={Object.fromEntries(
+            Object.entries(tryOnSearch ?? {}).filter(([, v]) => v !== undefined && v !== ""),
+          )}
           className="tb-btn"
           title="Try this piece on live through your camera"
         >
