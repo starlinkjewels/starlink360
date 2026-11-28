@@ -99,7 +99,12 @@ const FOV = 30;
  * their own purpose-built room instead (gemStudio.ts).
  */
 const ENV_URL = "/env/white_studio_02_2k.hdr";
-const SPARKLE_STRENGTH = 0.3;
+/*
+ * Gentle. At 0.3 the star glints read as a heavy, artificial flare over the
+ * stone on a phone screen; a client called it too much reflection. Sparkle is
+ * also off by default now (try-on.tsx), so this is only for those who ask.
+ */
+const SPARKLE_STRENGTH = 0.12;
 
 interface SwingState {
   dir: THREE.Vector3;

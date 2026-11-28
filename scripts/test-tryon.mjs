@@ -455,6 +455,15 @@ console.log("\nA real back-of-hand photo");
       `the ring's head faces the camera, on top of the finger${mirrored ? " (mirrored)" : ""}`,
       fmt(ring.zAxis.z),
     );
+    // Any finger the visitor picks: the stone on top of THAT finger.
+    for (const finger of ["index", "middle", "ring", "pinky"]) {
+      const r = ringAnchor(mapPoints(f, image), dirs, finger, label, mirrored);
+      check(
+        r.zAxis.z > 0.9 && Math.abs(r.zAxis.x) < 0.25,
+        `${finger} finger: stone centred on top, facing the camera${mirrored ? " (mirrored)" : ""}`,
+        `z ${fmt(r.zAxis.z)}, sideways ${fmt(r.zAxis.x)}`,
+      );
+    }
     // Bracelets and bangles read the same back-of-hand direction.
     const wrist = wristAnchor(mapPoints(f, image), dirs, label, mirrored, BRACELET_BACK);
     check(

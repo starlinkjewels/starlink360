@@ -213,9 +213,9 @@ function TryOn() {
   const [notice, setNotice] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   /*
-   * Sparkle follows the mode until the visitor chooses: off in the 3D view,
-   * where the clean product-photo look is the point, on over the camera,
-   * where small stones on a phone need the help to read as diamonds.
+   * Sparkle (star glints) stays off until the visitor turns it on. It used to
+   * default on over the camera, and on a phone the flare read as heavy,
+   * artificial reflection rather than as a diamond.
    */
   const [sparkleChoice, setSparkleChoice] = useState<boolean | null>(null);
   const [backdrop, setBackdrop] = useState("ivory");
@@ -225,7 +225,8 @@ function TryOn() {
   const style = styleById(category, styles[category] ?? cat.styles[0].id);
   const caratKey = `${category}:${style.id}`;
   const carat = carats[caratKey] ?? style.stone?.value ?? 0;
-  const sparkle = sparkleChoice ?? mode === "camera";
+  // Clean by default, camera or 3D: the star glints are an opt-in effect.
+  const sparkle = sparkleChoice ?? false;
   /** Stone choices apply to a catalogue style with a stone, or a studio piece that has stones. */
   const showStone = wearingStudio ? !!prepared?.hasGems : !!style.stone;
 
@@ -625,6 +626,19 @@ function TryOn() {
           })}
         </div>
 
+        {category === "ring" && (
+          /*
+           * First thing under the styles: which finger the ring goes on. It
+           * used to sit below metal, stone and fit, off the bottom of a phone
+           * screen, where nobody found it.
+           */
+          <div className="px-3 pt-3">
+            <Field label="Finger">
+              <Segmented options={FINGER_OPTIONS} value={finger} onChange={setFinger} />
+            </Field>
+          </div>
+        )}
+
         <div className="grid gap-3 px-3 pt-3 sm:grid-cols-2 lg:grid-cols-1">
           <Field label="Metal" value={metalById(metalId)?.name}>
             <div className="flex gap-2">
@@ -709,12 +723,6 @@ function TryOn() {
               aria-label="Fit adjustment"
             />
           </Field>
-
-          {category === "ring" && (
-            <Field label="Finger">
-              <Segmented options={FINGER_OPTIONS} value={finger} onChange={setFinger} />
-            </Field>
-          )}
 
           {category === "necklace" && (wearingStudio ? studioChain : style.id !== "riviere") && (
             <Field label="Chain length">

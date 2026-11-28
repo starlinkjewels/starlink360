@@ -266,7 +266,21 @@ export function ringAnchor(
   const mcp = img[f.mcp];
   const pip = img[f.pip];
   const along = sub(dirs[f.pip], dirs[f.mcp]);
-  const dorsal = dorsalNormal(dirs, rightInImage, mirrored);
+  const palmBack = dorsalNormal(dirs, rightInImage, mirrored);
+  /*
+   * Stone centred on top of the finger, facing the camera.
+   *
+   * The back-of-hand direction from 3D landmarks is right in sign but rolls
+   * about the finger more than the hand does: the knuckles form an arch, and
+   * on a client's photo the ring finger's estimate leaned ~25° toward the
+   * little finger, so the stone sat on the side of the finger instead of on
+   * top. When the back of the hand faces the camera, a viewer expects the
+   * stone square to them, so the direction is pulled toward the camera in
+   * proportion to how much the back of the hand already faces it. A hand
+   * turned side-on gets almost no pull, so the ring still turns with it.
+   */
+  const facing = Math.max(0, palmBack.z);
+  const dorsal = add(palmBack, v(0, 0, 2 * facing));
   const b = basisYZ(along, dorsal);
 
   const spacing = f.neighbours.reduce((s, n) => s + dist(mcp, img[n]), 0) / f.neighbours.length;
