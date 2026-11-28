@@ -455,6 +455,13 @@ console.log("\nA real back-of-hand photo");
       `the ring's head faces the camera, on top of the finger${mirrored ? " (mirrored)" : ""}`,
       fmt(ring.zAxis.z),
     );
+    // Bracelets and bangles read the same back-of-hand direction.
+    const wrist = wristAnchor(mapPoints(f, image), dirs, label, mirrored, BRACELET_BACK);
+    check(
+      wrist.zAxis.z > 0.5,
+      `a bracelet's centrepiece faces the camera, on the back of the wrist${mirrored ? " (mirrored)" : ""}`,
+      fmt(wrist.zAxis.z),
+    );
   }
 }
 

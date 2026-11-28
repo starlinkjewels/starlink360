@@ -523,15 +523,24 @@ function fitNecklaceLoop(prep: PreparedStudioPiece): Fit {
 }
 
 /** Real size when the file gave one; otherwise `fallbackMm` tall. */
-function realScale(prep: PreparedStudioPiece, unitMm: number, fallbackMm: number): number {
+function realScale(
+  prep: PreparedStudioPiece,
+  unitMm: number,
+  fallbackMm: number,
+  points: THREE.Vector3[] = [...prep.metalPoints, ...prep.gemPoints],
+): number {
   if (prep.mmPerUnit) return prep.mmPerUnit / unitMm;
-  const b = bounds([...prep.metalPoints, ...prep.gemPoints]);
+  const b = bounds(points);
   return fallbackMm / unitMm / Math.max(1e-6, b.max.y - b.min.y);
 }
 
 /** Hangs the piece from the middle of its top edge, at `s`. */
-function hangFromTop(prep: PreparedStudioPiece, s: number): THREE.Matrix4 {
-  const b = bounds([...prep.metalPoints, ...prep.gemPoints]);
+function hangFromTop(
+  prep: PreparedStudioPiece,
+  s: number,
+  points: THREE.Vector3[] = [...prep.metalPoints, ...prep.gemPoints],
+): THREE.Matrix4 {
+  const b = bounds(points);
   const top = new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2);
   return new THREE.Matrix4()
     .makeScale(s, s, s)
@@ -561,6 +570,87 @@ function fitFor(prep: PreparedStudioPiece, category: Category, chain: ChainLengt
   }
 }
 
+/* --------------------------------------------------------- earring pairs */
+
+/*
+ * An earring file usually holds the PAIR, side by side. Hung whole from each
+ * ear, from the middle of the pair's top, each ear wore both earrings with
+ * the hook in the empty space between them. A pair is two groups with a clear
+ * gap across: each is split out and hung from its own top, one per ear.
+ */
+interface Pair {
+  /** Display-frame x of the gap between the two earrings. */
+  split: number;
+}
+
+const pairCache = new WeakMap<PreparedStudioPiece, Pair | null>();
+
+function findPair(prep: PreparedStudioPiece): Pair | null {
+  if (pairCache.has(prep)) return pairCache.get(prep)!;
+  const xs = [...prep.metalPoints, ...prep.gemPoints].map((q) => q.x).sort((a, b) => a - b);
+  let pair: Pair | null = null;
+  if (xs.length > 20) {
+    const width = xs[xs.length - 1] - xs[0];
+    let gap = 0;
+    let at = 0;
+    for (let i = 1; i < xs.length; i++) {
+      if (xs[i] - xs[i - 1] > gap) {
+        gap = xs[i] - xs[i - 1];
+        at = i;
+      }
+    }
+    // A real gap (not the space inside a hoop) with both sides substantial.
+    const share = at / xs.length;
+    if (width > 0 && gap > width * 0.12 && share > 0.25 && share < 0.75) {
+      pair = { split: (xs[at - 1] + xs[at]) / 2 };
+    }
+  }
+  pairCache.set(prep, pair);
+  return pair;
+}
+
+const sideCache = new WeakMap<THREE.BufferGeometry, Map<string, THREE.BufferGeometry | null>>();
+
+/**
+ * The triangles of `geometry` on one side of the split, as a geometry of its
+ * own that shares the original's vertex buffers (only the index is new).
+ * Cached per geometry, so changing metal or stone does not rebuild it.
+ */
+function sideOf(
+  geometry: THREE.BufferGeometry,
+  matrix: THREE.Matrix4,
+  split: number,
+  left: boolean,
+): THREE.BufferGeometry | null {
+  const key = `${split}:${left}`;
+  let byKey = sideCache.get(geometry);
+  if (!byKey) sideCache.set(geometry, (byKey = new Map()));
+  if (byKey.has(key)) return byKey.get(key)!;
+
+  const pos = geometry.getAttribute("position");
+  const tri = triangles(geometry);
+  let out: THREE.BufferGeometry | null = null;
+  if (pos && tri) {
+    const keep: number[] = [];
+    const c = new THREE.Vector3();
+    const q = new THREE.Vector3();
+    for (let t = 0; t + 2 < tri.length; t += 3) {
+      c.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) c.add(q.fromBufferAttribute(pos, tri[t + k]));
+      c.divideScalar(3).applyMatrix4(matrix);
+      if (c.x < split === left) keep.push(tri[t], tri[t + 1], tri[t + 2]);
+    }
+    if (keep.length) {
+      out = new THREE.BufferGeometry();
+      for (const [name, attr] of Object.entries(geometry.attributes)) out.setAttribute(name, attr);
+      out.setIndex(keep);
+      out.boundingSphere = geometry.boundingSphere;
+    }
+  }
+  byKey.set(key, out);
+  return out;
+}
+
 /** The category's body occluder, matching the catalogue pieces (jewelry.ts). */
 function occluderFor(category: Category): THREE.Mesh | null {
   switch (category) {
@@ -587,12 +677,17 @@ export function buildStudioPieces(
 ): BuiltPiece[] {
   const fit = fitFor(prep, category, chain);
 
-  const dressed = () => {
+  const dressed = (
+    matrix: THREE.Matrix4 = fit.matrix,
+    geometryOf: (part: Part) => THREE.BufferGeometry | null = (part) => part.geometry,
+  ) => {
     const group = new THREE.Group();
     for (const part of prep.parts) {
-      const mesh = new THREE.Mesh(part.geometry, part.gem && part.bvh ? stone(part) : kit.metal);
+      const geometry = geometryOf(part);
+      if (!geometry) continue;
+      const mesh = new THREE.Mesh(geometry, part.gem && part.bvh ? stone(part) : kit.metal);
       mesh.matrixAutoUpdate = false;
-      mesh.matrix.copy(fit.matrix).multiply(part.matrix);
+      mesh.matrix.copy(matrix).multiply(part.matrix);
       // The studio's buffers: drawn here, never freed here (disposePiece).
       mesh.userData.borrowed = true;
       mesh.frustumCulled = false;
@@ -619,7 +714,24 @@ export function buildStudioPieces(
     return { root };
   };
 
-  return category === "earrings" ? [one(), one()] : [one()];
+  if (category === "earrings") {
+    const pair = findPair(prep);
+    if (!pair) return [one(), one()];
+    // One earring per ear, each hung from its own top at the same real size.
+    const all = [...prep.metalPoints, ...prep.gemPoints];
+    return [true, false].map((left) => {
+      const pts = all.filter((q) => q.x < pair.split === left);
+      const scale = realScale(prep, UNIT_MM.earrings, 20, pts);
+      const root = new THREE.Group();
+      root.add(
+        dressed(hangFromTop(prep, scale, pts), (part) =>
+          sideOf(part.geometry, part.matrix, pair.split, left),
+        ),
+      );
+      return { root };
+    });
+  }
+  return [one()];
 }
 
 /** Whether the chain-length choice means anything for this piece. */
@@ -639,6 +751,9 @@ export function guessCategory(prep: PreparedStudioPiece): Category {
   if (/bangle|kada|kangan/.test(n)) return "bangle";
   if (/bracelet|tennis/.test(n)) return "bracelet";
   if (/ring|band|solitaire/.test(n)) return "ring";
+
+  // A matched pair side by side is earrings; nothing else comes in twos.
+  if (findPair(prep)) return "earrings";
 
   const all = [...prep.metalPoints, ...prep.gemPoints];
   if (prep.mmPerUnit && all.length) {
