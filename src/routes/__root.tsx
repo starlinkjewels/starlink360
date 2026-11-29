@@ -138,7 +138,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    /*
+     * suppressHydrationWarning: the theme script below sets data-theme on this
+     * element before React loads, on purpose. React is told to expect it
+     * (this element's own attributes only, nothing inside it).
+     */
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
         {/*

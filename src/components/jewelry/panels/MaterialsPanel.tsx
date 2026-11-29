@@ -10,7 +10,7 @@
  * blank slate. "18k Yellow Gold, roughened" is something a jeweller can reason
  * about and undo; an anonymous set of five numbers is not.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 // Aliased: `Brush` is the armed-brush state type in this codebase.
 import { RotateCcw, Sliders, LayoutGrid, List, Brush as BrushIcon } from "lucide-react";
 import {
@@ -44,10 +44,31 @@ import { PanelIntro, PanelReset } from "../ui/Panel";
 export type MaterialTab = "metals" | "gems";
 type Layout = "grid" | "list";
 
+const noSubscribe = () => () => {};
+
+/**
+ * False while the server renders and while the browser hydrates that HTML,
+ * true from then on (and at once on a page the browser draws itself).
+ */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false,
+  );
+}
+
 /** The swatch image, shared by both layouts. */
 function Preview({ item, size }: { item: MetalMaterial | GemMaterial; size: number }) {
+  /*
+   * The swatch is drawn on a canvas, which the server does not have. Drawing
+   * it in the hydrating render made the browser's first render differ from
+   * the server's HTML, and React threw the whole page away and rebuilt it.
+   */
+  const hydrated = useHydrated();
   const url = useMemo(
     () =>
+      hydrated &&
       previewUrl(
         "ior" in item
           ? {
@@ -65,7 +86,7 @@ function Preview({ item, size }: { item: MetalMaterial | GemMaterial; size: numb
             },
         size,
       ),
-    [item, size],
+    [hydrated, item, size],
   );
 
   /*

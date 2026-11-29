@@ -1,7 +1,8 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Box,
   Camera,
   Circle,
   Diamond,
@@ -30,10 +31,14 @@ import type { TryOnConfig, TryOnStatus } from "@/components/tryon/engine";
 import type { TryOnHandle } from "@/components/tryon/TryOnStage";
 import type { Finger } from "@/components/tryon/anchors";
 import type { ChainLength } from "@/components/tryon/jewelry";
-import { BACKDROPS, backdropById } from "@/components/tryon/backdrops";
 import { gemById, metalById } from "@/components/jewelry/library";
 import { downloadBlob } from "@/components/jewelry/studio";
-import { FILE_STONES, getTryOnHandoff } from "@/components/tryon/handoff";
+import {
+  FILE_STONES,
+  getTryOnHandoff,
+  setTryOnHandoff,
+  type StudioLink,
+} from "@/components/tryon/handoff";
 import type { PreparedStudioPiece, StudioPieceSource } from "@/components/tryon/studioFit";
 
 const TryOnStage = lazy(() => import("@/components/tryon/TryOnStage"));
@@ -114,8 +119,8 @@ function TryOn() {
   const [handoff] = useState(getTryOnHandoff);
   const catalogue = handoff?.kind === "catalogue" ? handoff.spec : null;
 
+  const navigate = useNavigate();
   const [started, setStarted] = useState(false);
-  const [mode, setMode] = useState<"camera" | "preview">("camera");
   const [category, setCategory] = useState<Category>(
     search.category ?? catalogue?.category ?? "ring",
   );
@@ -198,15 +203,13 @@ function TryOn() {
 
   const wearingStudio = useStudio && prepared !== null;
   // The metal and stones the studio showed, so the piece looks the same here.
-  const [metalId, setMetalId] = useState(
-    () => (handoff?.kind === "studio" && handoff.metalId) || TRYON_METALS[0],
-  );
+  const [metalId, setMetalId] = useState(() => handoff?.metalId || TRYON_METALS[0]);
   const [gemId, setGemId] = useState<string>(() =>
     handoff?.kind === "studio" || (!handoff && search.file) ? FILE_STONES : TRYON_GEMS[0],
   );
   const [fit, setFit] = useState(1);
   const [finger, setFinger] = useState<Finger>("ring");
-  const [chain, setChain] = useState<ChainLength>("princess");
+  const [chain, setChain] = useState<ChainLength>(catalogue?.chain ?? "princess");
   const [status, setStatus] = useState<TryOnStatus>({ phase: "idle" });
   const [shot, setShot] = useState<{ url: string; blob: Blob } | null>(null);
   const [flash, setFlash] = useState(false);
@@ -218,7 +221,6 @@ function TryOn() {
    * artificial reflection rather than as a diamond.
    */
   const [sparkleChoice, setSparkleChoice] = useState<boolean | null>(null);
-  const [backdrop, setBackdrop] = useState("ivory");
   const handle = useRef<TryOnHandle | null>(null);
 
   const cat = categoryById(category);
@@ -229,34 +231,40 @@ function TryOn() {
   const sparkle = sparkleChoice ?? false;
   /** Stone choices apply to a catalogue style with a stone, or a studio piece that has stones. */
   const showStone = wearingStudio ? !!prepared?.hasGems : !!style.stone;
+  /*
+   * "As in file" only means something for the studio's own piece. Wearing a
+   * catalogue style it stands for the plain diamond, so a swatch is always
+   * the one lit and the label never names a choice that is not on screen.
+   */
+  const stoneId = !wearingStudio && gemId === FILE_STONES ? TRYON_GEMS[0] : gemId;
+  /** The studio's metal is offered even when it is not one of the try-on's five. */
+  const metalChoices = TRYON_METALS.includes(metalId) ? TRYON_METALS : [metalId, ...TRYON_METALS];
 
   const config = useMemo<TryOnConfig>(
     () => ({
       category,
       style: style.id,
       metalId,
-      gemId,
+      gemId: stoneId,
       carat,
       fit,
       finger,
       chain,
       debug: !!search.debug,
       sparkle,
-      backdrop,
       studio: wearingStudio ? prepared : null,
     }),
     [
       category,
       style.id,
       metalId,
-      gemId,
+      stoneId,
       carat,
       fit,
       finger,
       chain,
       search.debug,
       sparkle,
-      backdrop,
       wearingStudio,
       prepared,
     ],
@@ -274,16 +282,83 @@ function TryOn() {
    */
   const startCamera = useCallback(() => {
     setStatus({ phase: "camera" });
-    setMode("camera");
     setStarted(true);
     setAttempt((n) => n + 1);
   }, []);
 
+  /*
+   * Back to the studio, which is also the 3D view.
+   *
+   * The studio is the 360° viewer, with its lighting, stones and controls. The
+   * try-on used to have a second, lesser 3D view of its own that showed the
+   * piece differently from the studio, so "View in 3D" and the back button now
+   * both go to the studio, and take what was chosen here with them: the piece
+   * and the metal.
+   *
+   * The studio's own piece always goes back when there is one, even while a
+   * catalogue style is on: an uploaded piece exists nowhere but in memory, and
+   * a client on a link must never lose the jeweller's piece by trying a
+   * catalogue style. Only with no studio piece does the chosen style go back.
+   */
+  const studioSearch = useMemo<StudioLink>(
+    () => ({
+      file: search.file,
+      name: search.name,
+      ref: search.ref,
+      embed: search.embed,
+      key: search.key,
+    }),
+    [search.file, search.name, search.ref, search.embed, search.key],
+  );
+  const handBack = useCallback(() => {
+    if (handoff?.kind === "studio") {
+      setTryOnHandoff({ ...handoff, metalId });
+    } else if (studioSrc && search.file) {
+      // Loaded here from the link: hand the studio the same record it would
+      // have made, so it shows the piece at once instead of downloading again.
+      const base = studioSrc.name.replace(/\.[^.]+$/, "");
+      setTryOnHandoff({
+        kind: "studio",
+        piece: studioSrc,
+        fileUrl: search.file,
+        metalId,
+        product: {
+          id: `link-${search.file}`,
+          name: search.name ?? (base.slice(0, 28) || "Piece"),
+          ref: search.ref ?? `Ref. ${base.slice(0, 10).toUpperCase()}`,
+          glbUrl: "",
+          description: "Loaded from link.",
+          object: studioSrc.object,
+        },
+      });
+    } else if (!studioSrc) {
+      setTryOnHandoff({
+        kind: "catalogue",
+        spec: {
+          category,
+          style: style.id,
+          carat,
+          ...(category === "necklace" ? { chain } : {}),
+        },
+        metalId,
+      });
+    }
+  }, [
+    handoff,
+    studioSrc,
+    search.file,
+    search.name,
+    search.ref,
+    metalId,
+    category,
+    style.id,
+    carat,
+    chain,
+  ]);
   const viewIn3D = useCallback(() => {
-    setStatus({ phase: "idle" });
-    setMode("preview");
-    setStarted(true);
-  }, []);
+    handBack();
+    void navigate({ to: "/", search: studioSearch });
+  }, [handBack, navigate, studioSearch]);
 
   /*
    * Embedded without the camera.
@@ -385,9 +460,7 @@ function TryOn() {
           ? (status.hint ?? cat.prompt)
           : status.phase === "tracking"
             ? status.hint
-            : status.phase === "preview"
-              ? "Drag to turn · scroll or pinch to zoom"
-              : undefined;
+            : undefined;
 
   return (
     <main className="fixed inset-0 flex flex-col overflow-hidden bg-[#06050a] text-white lg:flex-row">
@@ -395,13 +468,7 @@ function TryOn() {
       <section className="relative min-h-[55vh] flex-1 lg:min-h-0" aria-label="Try-on camera">
         {started ? (
           <Suspense fallback={<StageMessage icon={<Spinner />} text="Preparing try-on…" />}>
-            <TryOnStage
-              key={`${mode}-${attempt}`}
-              config={config}
-              mode={mode}
-              onStatus={setStatus}
-              handle={handle}
-            />
+            <TryOnStage key={attempt} config={config} onStatus={setStatus} handle={handle} />
           </Suspense>
         ) : (
           <Intro
@@ -430,14 +497,11 @@ function TryOn() {
              * key. Without them this went to the bare studio, which loads the
              * built-in solitaire, and the client's own piece was lost.
              */
-            search={{
-              file: search.file,
-              name: search.name,
-              ref: search.ref,
-              embed: search.embed,
-              key: search.key,
-            }}
+            search={studioSearch}
+            // And the piece and metal chosen here (handBack).
+            onClick={handBack}
             className="inline-flex items-center gap-1.5 rounded-full bg-black/40 px-3 py-1.5 text-xs text-white/85 backdrop-blur hover:bg-black/60"
+            title="Back to the studio's 360° view of this piece"
           >
             <ArrowLeft className="size-3.5" /> Studio
           </Link>
@@ -447,15 +511,7 @@ function TryOn() {
           >
             Netram <span className="text-[var(--gold)]">✦</span> Try-On
           </h1>
-          {started && mode === "preview" ? (
-            <button
-              onClick={startCamera}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-black/40 px-3 text-xs text-white/85 backdrop-blur hover:bg-black/60"
-              title="Try it on with your camera"
-            >
-              <Camera className="size-3.5" /> Camera
-            </button>
-          ) : started ? (
+          {started && status.phase !== "error" ? (
             <button
               onClick={flip}
               className="inline-flex size-9 items-center justify-center rounded-full bg-black/40 text-white/85 backdrop-blur hover:bg-black/60"
@@ -519,9 +575,9 @@ function TryOn() {
               )}
               <button
                 onClick={viewIn3D}
-                className="mt-3 block w-full text-xs text-white/60 underline-offset-4 hover:text-white hover:underline"
+                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 text-xs text-white/60 underline-offset-4 hover:text-white hover:underline"
               >
-                View the piece in 3D instead
+                <Box className="size-3.5" /> View it in 3D in the studio
               </button>
             </div>
           </div>
@@ -531,7 +587,7 @@ function TryOn() {
         {started && status.phase !== "error" && (
           <button
             onClick={capture}
-            disabled={!["tracking", "searching", "preview"].includes(status.phase)}
+            disabled={!["tracking", "searching"].includes(status.phase)}
             className="absolute bottom-4 left-1/2 z-10 flex size-16 -translate-x-1/2 items-center justify-center rounded-full border-4 border-white/90 bg-white/20 backdrop-blur transition hover:bg-white/35 disabled:opacity-40"
             title="Take a photo"
             aria-label="Take a photo"
@@ -642,7 +698,7 @@ function TryOn() {
         <div className="grid gap-3 px-3 pt-3 sm:grid-cols-2 lg:grid-cols-1">
           <Field label="Metal" value={metalById(metalId)?.name}>
             <div className="flex gap-2">
-              {TRYON_METALS.map((id) => {
+              {metalChoices.map((id) => {
                 const m = metalById(id)!;
                 return (
                   <Swatch
@@ -661,7 +717,7 @@ function TryOn() {
           {showStone && (
             <Field
               label="Stone"
-              value={gemId === FILE_STONES ? "As in file" : gemById(gemId)?.name}
+              value={stoneId === FILE_STONES ? "As in file" : gemById(stoneId)?.name}
             >
               <div className="flex gap-2">
                 {wearingStudio && (
@@ -671,7 +727,7 @@ function TryOn() {
                    * shows them. Selected by default for a studio piece.
                    */
                   <Swatch
-                    on={gemId === FILE_STONES}
+                    on={stoneId === FILE_STONES}
                     color={
                       prepared?.parts.find((pt) => pt.gem && pt.color && pt.color !== "#ffffff")
                         ?.color ?? "#ffffff"
@@ -685,7 +741,7 @@ function TryOn() {
                   return (
                     <Swatch
                       key={id}
-                      on={id === gemId}
+                      on={id === stoneId}
                       color={g.color}
                       label={g.name}
                       onClick={() => setGemId(id)}
@@ -740,22 +796,6 @@ function TryOn() {
                 value={sparkle ? "on" : "off"}
                 onChange={(v) => setSparkleChoice(v === "on")}
               />
-            </Field>
-          )}
-
-          {started && mode === "preview" && (
-            <Field label="Background" value={backdropById(backdrop).name}>
-              <div className="flex gap-2">
-                {BACKDROPS.map((b) => (
-                  <Swatch
-                    key={b.id}
-                    on={b.id === backdrop}
-                    color={b.swatch}
-                    label={b.name}
-                    onClick={() => setBackdrop(b.id)}
-                  />
-                ))}
-              </div>
             </Field>
           )}
         </div>
@@ -869,9 +909,9 @@ function Intro({
       </button>
       <button
         onClick={onPreview}
-        className="mt-3 text-xs text-white/60 underline-offset-4 hover:text-white hover:underline"
+        className="mt-3 inline-flex items-center gap-1.5 text-xs text-white/60 underline-offset-4 hover:text-white hover:underline"
       >
-        No camera? View in 3D
+        <Box className="size-3.5" /> No camera? View it in 3D in the studio
       </button>
       <p className="mt-3 text-[11px] text-white/40">
         Everything runs on your device. Nothing is recorded or uploaded.

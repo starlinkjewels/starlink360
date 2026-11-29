@@ -45,7 +45,6 @@ import { loadTracker, type Tracker } from "./landmarkers";
 import { DEFAULT_LIGHTING, environmentById } from "@/components/jewelry/lighting";
 import { LIGHT_WHITE, TONE_MAPPING } from "@/components/jewelry/display";
 import { loadGemPhoto } from "@/components/jewelry/gemStudio";
-import { backdropById, backdropCss } from "./backdrops";
 
 /*
  * The try-on loop: camera → MediaPipe → anchors → three.js, every frame.
@@ -70,8 +69,6 @@ export interface TryOnConfig {
   debug?: boolean;
   /** Star glints on the brightest flashes. Off is the clean product-photo look. */
   sparkle?: boolean;
-  /** Ground behind the piece in the 3D view; see backdrops.ts. */
-  backdrop?: string;
   /**
    * The studio's own piece, worn instead of the catalogue style. `style` and
    * `carat` are ignored while this is set; metal and stone still apply.
@@ -79,8 +76,7 @@ export interface TryOnConfig {
   studio?: PreparedStudioPiece | null;
 }
 
-export type TryOnPhase =
-  "idle" | "camera" | "models" | "searching" | "tracking" | "preview" | "error";
+export type TryOnPhase = "idle" | "camera" | "models" | "searching" | "tracking" | "error";
 
 export interface TryOnStatus {
   phase: TryOnPhase;
@@ -119,61 +115,6 @@ const tmpV = new THREE.Vector3();
 const DOWN = new THREE.Vector3(0, -1, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const vec = (p: Pt) => new THREE.Vector3(p.x, p.y, p.z);
-
-interface PreviewFit {
-  centre: THREE.Vector3;
-  radius: number;
-  /** The feature stone (centre stone, drop, pendant): where a zoom heads. */
-  feature: THREE.Vector3;
-}
-
-/** Bounding sphere of a piece in its own units, ignoring occluders. */
-function measure(root: THREE.Object3D): PreviewFit {
-  const box = new THREE.Box3();
-  let feature: THREE.Vector3 | null = null;
-  let featureSize = 0;
-  const saved = { p: root.position.clone(), q: root.quaternion.clone(), s: root.scale.clone() };
-  root.position.set(0, 0, 0);
-  root.quaternion.identity();
-  root.scale.setScalar(1);
-  root.updateMatrixWorld(true);
-  const part = new THREE.Box3();
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || o.userData.occluder) return;
-    const inst = o as THREE.InstancedMesh;
-    // A lone stone is a feature stone; the biggest one is where a zoom goes.
-    if (inst.isInstancedMesh && o.userData.stones && inst.count === 1) {
-      const size = inst.getWorldScale(new THREE.Vector3()).x;
-      if (size > featureSize) {
-        featureSize = size;
-        feature = inst.getWorldPosition(new THREE.Vector3());
-      }
-    }
-    if (inst.isInstancedMesh) {
-      inst.computeBoundingBox();
-      if (inst.boundingBox) part.copy(inst.boundingBox).applyMatrix4(inst.matrixWorld);
-    } else {
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      part.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
-    }
-    box.union(part);
-  });
-  root.position.copy(saved.p);
-  root.quaternion.copy(saved.q);
-  root.scale.copy(saved.s);
-  const sphere = box.getBoundingSphere(new THREE.Sphere());
-  return {
-    centre: sphere.center,
-    radius: Math.max(1e-6, sphere.radius),
-    feature: feature ?? sphere.center.clone(),
-  };
-}
-
-const MIN_ZOOM = 0.7;
-const MAX_ZOOM = 7;
-/** Auto-turn resumes this long after the visitor last touched the piece. */
-const IDLE_RESUME_MS = 2500;
 
 function cameraError(e: unknown): string {
   const name = (e as { name?: string })?.name ?? "";
@@ -232,17 +173,6 @@ export class TryOnEngine {
   private exposure = DEFAULT_LIGHTING.exposure;
   private probe: CanvasRenderingContext2D | null = null;
   private resizeObserver: ResizeObserver;
-  /** Turntable mode: no camera, the piece spins in the middle of the stage. */
-  private previewMode = false;
-  private previewTime = 0;
-  private previewFit: PreviewFit[] = [];
-  /** 3D view interaction: zoom factor and a hand-applied turn. */
-  private zoom = 1;
-  private turn = { yaw: 0, pitch: 0 };
-  private pointers = new Map<number, { x: number; y: number }>();
-  private pinch: { dist: number; zoom: number } | null = null;
-  private lastTouch = -Infinity;
-  private detachPointer: (() => void) | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -472,7 +402,7 @@ export class TryOnEngine {
     }
     this.applyLook();
     if (this.env) this.rebuild();
-    if (categoryChanged && !this.previewMode) {
+    if (categoryChanged) {
       this.resetTracking();
       if (this.stream) void this.ensureTracker();
     }
@@ -533,176 +463,13 @@ export class TryOnEngine {
       p.root.visible = wasVisible && !this.lost;
       this.scene.add(p.root);
     }
-    this.previewFit = this.pieces.map((p) => measure(p.root));
-    if (this.previewMode) this.setOccludersVisible(false);
   }
 
-  /** Sparkle and, in the 3D view, the backdrop and its shadow. */
+  /** Sparkle: star glints on the brightest flashes, or the clean look. */
   private applyLook() {
     const on = !!this.cfg.sparkle;
     this.glints.enabled = on;
     this.glints.strength = on ? SPARKLE_STRENGTH : 0;
-    if (!this.previewMode) return;
-    const b = backdropById(this.cfg.backdrop);
-    this.container.style.background = backdropCss(b);
-    this.renderer.domElement.style.filter = b.shadow;
-  }
-
-  private setOccludersVisible(on: boolean) {
-    for (const p of this.pieces) p.root.traverse((o) => o.userData.occluder && (o.visible = on));
-  }
-
-  /**
-   * Shows the piece on a turntable instead of on the body.
-   *
-   * The fallback when the camera is blocked or missing, so a visitor is never
-   * left at a dead end, and a way to inspect a piece up close.
-   */
-  async startPreview(): Promise<void> {
-    this.previewMode = true;
-    this.stream?.getTracks().forEach((t) => t.stop());
-    this.stream = null;
-    this.video.srcObject = null;
-    this.video.style.visibility = "hidden";
-    this.applyLook();
-    this.tracker = null;
-    this.trackerKind = null;
-    try {
-      await this.loadEnvironment();
-    } catch {
-      this.setStatus({ phase: "error", message: "The 3D preview could not load its lighting." });
-      return;
-    }
-    this.pieceKey = "";
-    this.rebuild();
-    this.setOccludersVisible(false);
-    this.hideAll();
-    this.lastFrame = performance.now();
-    cancelAnimationFrame(this.raf);
-    this.raf = requestAnimationFrame(this.frame);
-    this.attachPointer();
-    this.setStatus({ phase: "preview" });
-  }
-
-  /**
-   * Scroll or pinch to zoom, drag to turn, double-click to reset.
-   *
-   * A close look at the stone is the point of a 3D view; at the framing that
-   * fits a whole ring, a 1 ct stone is a few dozen pixels and nobody can see
-   * the cut. Zooming in also moves the focus onto the feature stone.
-   */
-  private attachPointer() {
-    if (this.detachPointer) return;
-    const el = this.container;
-    el.style.touchAction = "none";
-    el.style.cursor = "grab";
-    const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
-    const touched = () => (this.lastTouch = performance.now());
-
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      this.zoom = clampZoom(this.zoom * Math.exp(-e.deltaY * 0.0015));
-      touched();
-    };
-    const onDown = (e: PointerEvent) => {
-      el.setPointerCapture(e.pointerId);
-      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (this.pointers.size === 2) {
-        const [a, b] = [...this.pointers.values()];
-        this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.zoom };
-      }
-      el.style.cursor = "grabbing";
-      touched();
-    };
-    const onMove = (e: PointerEvent) => {
-      const prev = this.pointers.get(e.pointerId);
-      if (!prev) return;
-      const next = { x: e.clientX, y: e.clientY };
-      this.pointers.set(e.pointerId, next);
-      if (this.pointers.size === 1) {
-        this.turn.yaw += (next.x - prev.x) * 0.008;
-        this.turn.pitch = Math.max(
-          -1.2,
-          Math.min(1.2, this.turn.pitch + (next.y - prev.y) * 0.006),
-        );
-      } else if (this.pinch && this.pointers.size === 2) {
-        const [a, b] = [...this.pointers.values()];
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
-        this.zoom = clampZoom(this.pinch.zoom * (d / Math.max(1, this.pinch.dist)));
-      }
-      touched();
-    };
-    const onUp = (e: PointerEvent) => {
-      this.pointers.delete(e.pointerId);
-      if (this.pointers.size < 2) this.pinch = null;
-      if (!this.pointers.size) el.style.cursor = "grab";
-    };
-    const onDouble = () => {
-      this.zoom = 1;
-      this.turn = { yaw: 0, pitch: 0 };
-    };
-
-    el.addEventListener("wheel", onWheel, { passive: false });
-    el.addEventListener("pointerdown", onDown);
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
-    el.addEventListener("pointercancel", onUp);
-    el.addEventListener("dblclick", onDouble);
-    this.detachPointer = () => {
-      el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-      el.removeEventListener("pointercancel", onUp);
-      el.removeEventListener("dblclick", onDouble);
-    };
-  }
-
-  private placePreview(dt: number) {
-    // The turntable holds still while the visitor is handling the piece.
-    if (performance.now() - this.lastTouch > IDLE_RESUME_MS) this.previewTime += dt;
-    const t = this.previewTime;
-    const R = Math.min(this.w, this.h) * 0.3 * this.zoom;
-    const cat = this.cfg.category;
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    // Hand-applied turn, on top of whatever the turntable is doing.
-    const hand = new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(this.turn.pitch, this.turn.yaw, 0),
-    );
-    // How far the focus has moved from the whole piece onto the feature stone.
-    const focus = Math.min(1, Math.max(0, (this.zoom - 1) / 1.5));
-    if (cat === "ring" || cat === "bracelet" || cat === "bangle") {
-      // Band seen three-quarter on, turning.
-      q.setFromEuler(e.set(0.45, 0, 0))
-        .multiply(new THREE.Quaternion().setFromAxisAngle(Y_AXIS, t * 0.6))
-        .multiply(
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2),
-        );
-    } else if (cat === "necklace") {
-      // As on a bust: slightly from above, a gentle sway.
-      q.setFromEuler(e.set(0.28, Math.sin(t * 0.6) * 0.3, 0));
-    }
-    const pair = this.pieces.length > 1;
-    this.pieces.forEach((p, i) => {
-      const fit = this.previewFit[i];
-      if (!fit) return;
-      if (cat === "earrings") {
-        // Each earring turned outward the way it sits on a lobe, swaying.
-        const side = i === 0 ? -1 : 1;
-        q.setFromEuler(e.set(0.1, side * 0.55 + Math.sin(t * 0.7) * 0.35, 0));
-      }
-      const s = (pair ? R * 0.75 : R) / fit.radius;
-      const offset = pair ? (i === 0 ? -1 : 1) * Math.min(R, this.w * 0.22) * 0.7 : 0;
-      const rot = hand.clone().multiply(q);
-      p.root.quaternion.copy(rot);
-      p.root.scale.setScalar(s);
-      // Keep the piece (or, zoomed in, its feature stone) centred on screen.
-      const target = fit.centre.clone().lerp(fit.feature, focus);
-      const c = target.multiplyScalar(s).applyQuaternion(rot);
-      p.root.position.set(offset - c.x, -c.y, -c.z);
-      p.root.visible = true;
-    });
   }
 
   private hideAll() {
@@ -793,9 +560,8 @@ export class TryOnEngine {
       }
     }
 
-    if (this.previewMode) this.placePreview(dt);
     this.updateSwings(dt);
-    if (!this.previewMode && ++this.frameCount % 20 === 0) this.matchLight();
+    if (++this.frameCount % 20 === 0) this.matchLight();
     this.stones?.twinkle(now / 1000);
     this.composer.render(dt);
   };
@@ -1022,33 +788,21 @@ export class TryOnEngine {
     const s = Math.max(W / v.videoWidth, H / v.videoHeight);
     const dw = v.videoWidth * s;
     const dh = v.videoHeight * s;
-    const backdrop = backdropById(this.cfg.backdrop);
-    if (!v.videoWidth) {
-      const g = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, Math.max(W, H) * 0.7);
-      g.addColorStop(0, backdrop.stops[0]);
-      g.addColorStop(0.55, backdrop.stops[1]);
-      g.addColorStop(1, backdrop.stops[2]);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-    }
+    if (!v.videoWidth) throw new Error("The camera is not running yet.");
     ctx.save();
     if (this.mirrored) {
       ctx.translate(W, 0);
       ctx.scale(-1, 1);
     }
-    if (v.videoWidth) ctx.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    ctx.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
     ctx.restore();
     // Render and read back in the same task; the drawing buffer is not preserved.
     this.composer.render(0);
-    // The on-screen shadow is a CSS filter, which drawImage does not carry.
-    if (this.previewMode && backdrop.shadow !== "none") ctx.filter = backdrop.shadow;
     ctx.drawImage(this.renderer.domElement, 0, 0, W, H);
-    ctx.filter = "none";
     ctx.font = `${Math.round(15 * dpr)}px "Cormorant Garamond", Georgia, serif`;
     ctx.textAlign = "right";
-    const lightGround = this.previewMode && backdrop.light;
-    ctx.fillStyle = lightGround ? "rgba(40,30,20,0.7)" : "rgba(255,255,255,0.85)";
-    ctx.shadowColor = lightGround ? "rgba(0,0,0,0)" : "rgba(0,0,0,0.5)";
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.shadowColor = "rgba(0,0,0,0.5)";
     ctx.shadowBlur = 6 * dpr;
     ctx.fillText("Netram ✦ Virtual Try-On", W - 16 * dpr, H - 16 * dpr);
     return new Promise((resolve, reject) =>
@@ -1062,7 +816,6 @@ export class TryOnEngine {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.resizeObserver.disconnect();
-    this.detachPointer?.();
     this.stream?.getTracks().forEach((t) => t.stop());
     this.video.srcObject = null;
     for (const p of this.pieces) disposePiece(p);

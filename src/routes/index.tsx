@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { finishById, finishes, type Finish } from "@/data/finishes";
-import { products, type Product } from "@/data/products";
+import { productForSpec, products, type Product } from "@/data/products";
 import { checkUploadKey } from "@/lib/uploadAccess";
 import { IconRail, SectionPanel, TopBar } from "@/components/jewelry/shell/Shell";
 import { DEFAULT_SECTION } from "@/components/jewelry/shell/sections";
@@ -207,13 +207,28 @@ function Index() {
     if (h?.kind !== "studio" || !h.product) return null;
     return (initialFileUrl ? h.fileUrl === initialFileUrl : !h.fileUrl) ? h : null;
   });
+  /*
+   * Or one of the try-on's catalogue pieces, picked there and opened here in
+   * 3D. Never over a link: a link always opens on its own piece.
+   */
+  const [restoredCatalogue] = useState(() => {
+    const h = getTryOnHandoff();
+    return h?.kind === "catalogue" && !initialFileUrl ? h : null;
+  });
   const [product, setProduct] = useState<Product>(
-    () => restored?.product ?? (initialFileUrl ? LINK_PENDING : products[0]),
+    () =>
+      restored?.product ??
+      (restoredCatalogue
+        ? productForSpec(restoredCatalogue.spec)
+        : initialFileUrl
+          ? LINK_PENDING
+          : products[0]),
   );
   const productRef = useRef(product);
   productRef.current = product;
+  // The metal last chosen, here or in the try-on.
   const [finish, setFinish] = useState<Finish>(
-    () => (restored?.metalId && finishById(restored.metalId)) || finishes[0],
+    () => finishById((restored ?? restoredCatalogue)?.metalId) || finishes[0],
   );
   const [resetSignal, setResetSignal] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -1081,7 +1096,7 @@ function Index() {
         metalId: finish.id,
       });
     } else if (product.procedural) {
-      setTryOnHandoff({ kind: "catalogue", spec: product.procedural });
+      setTryOnHandoff({ kind: "catalogue", spec: product.procedural, metalId: finish.id });
     } else {
       setTryOnHandoff(null);
     }

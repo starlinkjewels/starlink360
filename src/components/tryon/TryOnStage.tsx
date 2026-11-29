@@ -14,13 +14,10 @@ export interface TryOnHandle {
  */
 export default function TryOnStage({
   config,
-  mode,
   onStatus,
   handle,
 }: {
   config: TryOnConfig;
-  /** Live camera, or the piece on a turntable. Fixed for the life of the stage. */
-  mode: "camera" | "preview";
   onStatus: (s: TryOnStatus) => void;
   handle: MutableRefObject<TryOnHandle | null>;
 }) {
@@ -46,13 +43,12 @@ export default function TryOnStage({
       capture: () => e.capture(),
       switchCamera: () => e.switchCamera(),
     };
-    void (mode === "preview" ? e.startPreview() : e.start());
+    void e.start();
     return () => {
       handle.current = null;
       engine.current = null;
       e.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handle]);
 
   useEffect(() => {

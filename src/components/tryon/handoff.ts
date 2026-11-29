@@ -37,8 +37,12 @@ export type TryOnHandoff =
       product?: Product;
       metalId?: string;
     }
-  /** The built-in piece, which is one of the try-on's own catalogue pieces. */
-  | { kind: "catalogue"; spec: ProceduralSpec };
+  /**
+   * One of the try-on's own catalogue pieces: the studio's built-in piece on
+   * the way in, or the style chosen in the try-on on the way back, so the
+   * studio's 3D view opens on that piece in that metal.
+   */
+  | { kind: "catalogue"; spec: ProceduralSpec; metalId?: string };
 
 /**
  * The stone choice that keeps every stone as its file set it (a yellow centre
