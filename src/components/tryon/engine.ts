@@ -277,6 +277,15 @@ export class TryOnEngine {
   }
 
   async start(): Promise<void> {
+    /*
+     * The tracking model (~8 MB) and its runtime (~10 MB) are the slowest part
+     * of opening the try-on, and they used to start downloading only after the
+     * camera AND the studio lighting were ready, one after the other. Started
+     * here, alongside both, the wait is the longest of the three rather than
+     * their sum. ensureTracker below picks up the same download (loadTracker
+     * caches it), and reports it if it fails.
+     */
+    void loadTracker(categoryById(this.cfg.category).tracker).catch(() => undefined);
     try {
       this.setStatus({ phase: "camera" });
       await Promise.all([this.openCamera(this.facing), this.loadEnvironment()]);

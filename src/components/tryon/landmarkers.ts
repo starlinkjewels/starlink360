@@ -77,6 +77,17 @@ async function withDelegates<T>(make: (delegate: "GPU" | "CPU") => Promise<T>): 
   }
 }
 
+/**
+ * Starts downloading a tracker without waiting for it, so it is ready (or
+ * nearly) by the time the camera is: the try-on page calls this as it opens,
+ * before the 3D code has even loaded. A failure is left for loadTracker's own
+ * caller to see and retry.
+ */
+export function warmTracker(kind: TrackerKind): void {
+  if (typeof window === "undefined") return;
+  void loadTracker(kind).catch(() => undefined);
+}
+
 export function loadTracker(kind: TrackerKind): Promise<Tracker> {
   const hit = cache.get(kind);
   if (hit) return hit;

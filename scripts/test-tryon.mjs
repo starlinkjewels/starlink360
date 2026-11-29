@@ -230,11 +230,18 @@ console.log("\nHands");
       fmt(n.z),
     );
 
+    /*
+     * A perfectly flat hand has no shape to read, only the label, and on a
+     * hand held up to the camera the label alone is not trusted (a silhouette
+     * against a bright screen gets it wrong): it is taken as the back of the
+     * hand, which is how a ring is tried on. A real palm shows its shape; see
+     * the real-hand checks below.
+     */
     const palm = hand(false);
     const n2 = dorsalNormal(mapDirs(f, palm), true, mirrored);
     check(
-      n2.z < -0.9,
-      `right hand, palm to camera${mirrored ? " (mirrored)" : ""}: back-of-hand faces away`,
+      n2.z > 0.9,
+      `flat hand, label alone says palm${mirrored ? " (mirrored)" : ""}: taken as the back, stone shown`,
       fmt(n2.z),
     );
 
@@ -462,6 +469,38 @@ console.log("\nA real back-of-hand photo");
         r.zAxis.z > 0.9 && Math.abs(r.zAxis.x) < 0.25,
         `${finger} finger: stone centred on top, facing the camera${mirrored ? " (mirrored)" : ""}`,
         `z ${fmt(r.zAxis.z)}, sideways ${fmt(r.zAxis.x)}`,
+      );
+    }
+    /*
+     * The same hand with its PALM to the camera: mirrored in depth, which
+     * keeps the picture and turns the hand's shape around (thumb base and
+     * finger curl now toward the camera). With the label agreeing, that is a
+     * palm, and the stone goes behind the finger. With the label disagreeing,
+     * one cue is not enough to hide the stone.
+     */
+    const palmWorld = world.map((p) => ({ x: p.x, y: p.y, z: -p.z }));
+    const palmDirs = mapDirs(f, palmWorld);
+    const palmed = [true, false].map((l) => dorsalNormal(palmDirs, l, mirrored).z);
+    check(
+      Math.min(...palmed) < -0.5 && Math.max(...palmed) > 0.5,
+      `a real palm: shape and label together turn the stone away, either alone does not${mirrored ? " (mirrored)" : ""}`,
+      palmed.map(fmt).join(" / "),
+    );
+    /*
+     * A hand held flat and straight, backlit (the client's phone, against a
+     * monitor): fingers pressed flat, even bent slightly back, so their curl
+     * says nothing or the wrong thing; the label is a guess. Back of the hand.
+     */
+    const flatWorld = world.map((p, i) => ({
+      ...p,
+      z: i >= 5 && i % 4 !== 1 ? p.z * -0.3 : p.z * 0.2,
+    }));
+    for (const l of [true, false]) {
+      const nf = dorsalNormal(mapDirs(f, flatWorld), l, mirrored);
+      check(
+        nf.z > 0.5,
+        `a flat, backlit hand reads as its back whatever the label says (${l ? "Left" : "Right"})${mirrored ? " (mirrored)" : ""}`,
+        fmt(nf.z),
       );
     }
     // Bracelets and bangles read the same back-of-hand direction.

@@ -209,11 +209,44 @@ export function dorsalNormal(dirs: readonly Pt[], rightInImage: boolean, mirrore
    * then the label decides, as before.
    */
   const evidence = palmSideEvidence(dirs, n) / Math.max(len(a), 1e-9);
-  if (Math.abs(evidence) > 0.1) return evidence > 0 ? mul(n, -1) : n;
-
   const sign = (rightInImage ? -1 : 1) * (mirrored ? -1 : 1);
-  return norm(mul(cross(a, b), sign), v(0, 0, 1));
+  const byLabel = norm(mul(cross(a, b), sign), v(0, 0, 1));
+
+  /*
+   * A hand held up to the camera is showing its BACK, unless it clearly is not.
+   *
+   * Trying on a ring, everyone holds the back of the hand to the camera: that
+   * is where a ring is looked at. And it is exactly the view both cues are
+   * weakest on. On a client's phone, a hand held flat against a bright monitor
+   * came through as a silhouette: the classifier, trained mostly on palms,
+   * guessed the hand, and an open, straight hand has no curl to measure (a
+   * finger bent slightly back even reads the wrong way). The app decided
+   * "palm", hid the stone behind the finger and told them to turn a hand that
+   * was already turned.
+   *
+   * So when the hand faces the camera, the back of the hand is taken to face
+   * it, and the palm only when the hand's shape says so clearly AND the label
+   * agrees. Two independent cues have to be wrong together to put the stone
+   * out of sight. Side-on, which way the back faces matters less for what is
+   * seen, and the cues decide as before.
+   */
+  if (Math.abs(n.z) > FACING_CAMERA) {
+    const toward = n.z > 0 ? n : mul(n, -1);
+    // Positive when the side toward the camera is the palm.
+    const palmTowardEvidence = n.z > 0 ? evidence : -evidence;
+    const labelSaysPalmToward = dot(byLabel, toward) < 0;
+    const palmToward = palmTowardEvidence > CLEAR_PALM && labelSaysPalmToward;
+    return palmToward ? mul(toward, -1) : toward;
+  }
+
+  if (Math.abs(evidence) > 0.1) return evidence > 0 ? mul(n, -1) : n;
+  return byLabel;
 }
+
+/** |z| of the knuckle-plane normal above which the hand faces the camera (~60°). */
+export const FACING_CAMERA = 0.5;
+/** How clearly the hand's shape has to show the palm toward the camera to believe it. */
+export const CLEAR_PALM = 0.25;
 
 /** Finger chains, knuckle to tip: MCP, PIP, DIP, TIP. */
 const CHAINS: [number, number, number, number][] = [

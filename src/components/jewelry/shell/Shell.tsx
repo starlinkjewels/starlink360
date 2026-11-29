@@ -17,6 +17,13 @@ import type { StudioLink } from "@/components/tryon/handoff";
  * majority of our users their app.
  */
 
+let tryOnWarmed = false;
+function warmTryOn() {
+  if (tryOnWarmed) return;
+  tryOnWarmed = true;
+  void import("@/components/tryon/landmarkers").then((m) => m.warmTracker("hand"));
+}
+
 export function TopBar({
   onReset,
   onSave,
@@ -52,6 +59,16 @@ export function TopBar({
           )}
           className="tb-btn"
           title="Try this piece on live through your camera"
+          /*
+           * Reaching for the button (hover, focus, the first touch) starts the
+           * page's code and the hand tracker downloading, so a good part of
+           * the try-on's wait is over before it opens. Hand: most pieces tried
+           * on are rings and bracelets.
+           */
+          preload="intent"
+          onPointerEnter={warmTryOn}
+          onFocus={warmTryOn}
+          onTouchStart={warmTryOn}
         >
           <Sparkles className="size-3.5" />
           <span className="tb-label">Try On</span>

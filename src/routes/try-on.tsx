@@ -225,6 +225,15 @@ function TryOn() {
 
   const cat = categoryById(category);
   const style = styleById(category, styles[category] ?? cat.styles[0].id);
+
+  /*
+   * The tracker for what is on screen starts downloading as the page opens,
+   * in parallel with the 3D code, the camera prompt and the piece, rather
+   * than after all of them. Switching category warms the next one.
+   */
+  useEffect(() => {
+    void import("@/components/tryon/landmarkers").then((m) => m.warmTracker(cat.tracker));
+  }, [cat.tracker]);
   const caratKey = `${category}:${style.id}`;
   const carat = carats[caratKey] ?? style.stone?.value ?? 0;
   // Clean by default, camera or 3D: the star glints are an opt-in effect.
