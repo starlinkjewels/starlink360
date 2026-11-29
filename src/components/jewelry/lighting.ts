@@ -31,6 +31,8 @@ export interface GemTune {
 }
 
 export interface EnvironmentOption {
+  /** A studio set-up made for jewellery, listed first, rather than a general scene. */
+  studio?: boolean;
   /** Gem tuning when this map lights the stones. */
   gemTune?: GemTune;
   id: string;
@@ -61,40 +63,65 @@ export interface EnvironmentOption {
 }
 
 /*
- * Ten of these ship with drei and cost nothing to add. "Warehouse" is first
- * and is the default because it is what the current look was signed off
- * against — and, tried against the alternative, for a real reason: at this
- * product's boosted envMapIntensity, "Studio"'s near-black inter-panel gaps
- * punch black crescents into every chain link and pavé facet. Warehouse does
- * not have that failure mode.
+ * The rooms, the standard one first.
+ *
+ * "Jewellery Studio" (a real CC0 studio capture from Poly Haven) is the
+ * default for metal and stones alike, and leads the list so it is the first
+ * thing seen, already selected, when the panel opens; it used to sit
+ * fourteenth, under the outdoor scenes, where on a phone it looked as if no
+ * room was set at all. The other studio set-ups follow it (`studio: true`,
+ * shown under their own heading), then the drei scenes, which are general
+ * 3D rooms, never shot for jewellery, kept as looks to play with.
+ *
+ * drei's "studio" preset is labelled Soft Box, so it is not mistaken for the
+ * default: at this product's envMapIntensity its near-black gaps punch black
+ * crescents into chain links and pavé (see DEFAULT_LIGHTING).
  */
 export const ENVIRONMENTS: EnvironmentOption[] = [
   {
-    id: "warehouse",
-    label: "Warehouse",
-    hint: "The current look",
-    preset: "warehouse",
-    sky: "#b9b4a8",
-    ground: "#4a4640",
+    id: "white-studio",
+    label: "Jewellery Studio",
+    studio: true,
+    hint: "Default: a real photo studio, clean and even, for metal and stones",
+    preset: null,
+    file: "/env/white_studio_02_2k.hdr",
+    sky: "#f5f5f2",
+    ground: "#c9c9c6",
+    /*
+     * The default room for the STONES, set side by side against the leading
+     * commercial jewellery renders: a real photographed studio gives a
+     * diamond the irregular, detailed light that drawn rectangles cannot
+     * (iJewel3D's own docs name the wrong gem HDRI as the commonest cause of a
+     * flat white stone). Bright and even, so the stone reads icy white; the
+     * light of 2.0 with contrast 1.3 keeps it bright white (1.75 read as grey)
+     * while still bringing back the crisp mid-grey facets and the
+     * arrows. Camera-locked when used for stones (GemRefraction viewLocked).
+     */
+    gemTune: { intensity: 2.0, gamma: 1.3 },
+  },
+  {
+    id: "studio-small",
+    label: "Studio Small",
+    studio: true,
+    hint: "Real studio capture, punchier highlights",
+    preset: null,
+    file: "/env/studio_small_03_2k.hdr",
+    sky: "#e8e6e0",
+    ground: "#3a3a3d",
   },
   {
     id: "tent",
     label: "Studio light tent",
+    studio: true,
     hint: "Built for stones",
     preset: null,
     sky: "#ffffff",
     ground: "#d6d6da",
   },
-  /*
-   * Generated, like the tent, but laid out as a gem photographer's studio:
-   * mostly dark, lit by separate strip lights, with the camera's own dark
-   * reflection in front. Built for the multi-path diamond shader
-   * (diamondMaterial.ts), where it breaks a stone into the crisp white, grey
-   * and black facet mosaic of a real diamond. See gemStudio.ts.
-   */
   {
     id: "gem-studio",
     label: "Gem studio",
+    studio: true,
     hint: "Built for diamonds — crisp facet contrast",
     preset: null,
     sky: "#4a4a52",
@@ -102,11 +129,20 @@ export const ENVIRONMENTS: EnvironmentOption[] = [
   },
   {
     id: "studio",
-    label: "Studio",
-    hint: "Even, neutral",
+    label: "Soft Box",
+    studio: true,
+    hint: "Even, neutral panels",
     preset: "studio",
     sky: "#f0f0f2",
     ground: "#8e8e94",
+  },
+  {
+    id: "warehouse",
+    label: "Warehouse",
+    hint: "Warm industrial interior",
+    preset: "warehouse",
+    sky: "#b9b4a8",
+    ground: "#4a4640",
   },
   {
     id: "apartment",
@@ -117,14 +153,6 @@ export const ENVIRONMENTS: EnvironmentOption[] = [
     ground: "#6b5f52",
   },
   {
-    id: "city",
-    label: "City",
-    hint: "Hard, contrasty",
-    preset: "city",
-    sky: "#9fb0c4",
-    ground: "#33383f",
-  },
-  {
     id: "lobby",
     label: "Lobby",
     hint: "Warm interior",
@@ -133,12 +161,28 @@ export const ENVIRONMENTS: EnvironmentOption[] = [
     ground: "#4a3a28",
   },
   {
+    id: "city",
+    label: "City",
+    hint: "Hard, contrasty",
+    preset: "city",
+    sky: "#9fb0c4",
+    ground: "#33383f",
+  },
+  {
     id: "dawn",
     label: "Dawn",
     hint: "Low warm sun",
     preset: "dawn",
     sky: "#f0c39a",
     ground: "#3d3346",
+  },
+  {
+    id: "sunrise",
+    label: "Sunrise",
+    hint: "Cool, low, even",
+    preset: "sunset",
+    sky: "#cfd8e8",
+    ground: "#4b4436",
   },
   {
     id: "sunset",
@@ -172,54 +216,16 @@ export const ENVIRONMENTS: EnvironmentOption[] = [
     sky: "#22293a",
     ground: "#0a0c12",
   },
-  // Twelfth: the one a jeweller asks for by name and drei happens to ship.
-  {
-    id: "sunrise",
-    label: "Sunrise",
-    hint: "Cool, low, even",
-    preset: "sunset",
-    sky: "#cfd8e8",
-    ground: "#4b4436",
-  },
-  /*
-   * Real studio captures, not drei presets — see `EnvironmentOption.file`.
-   * Both CC0 from Poly Haven (polyhaven.com), downloaded at 2k: large enough
-   * for a clean reflection on a polished band, small enough to fetch quickly.
-   */
-  {
-    id: "white-studio",
-    label: "White Studio",
-    hint: "Real capture — clean, even",
-    preset: null,
-    file: "/env/white_studio_02_2k.hdr",
-    sky: "#f5f5f2",
-    ground: "#c9c9c6",
-    /*
-     * The default room for the STONES, set side by side against the leading
-     * commercial jewellery renders: a real photographed studio gives a
-     * diamond the irregular, detailed light that drawn rectangles cannot
-     * (iJewel3D's own docs name the wrong gem HDRI as the commonest cause of a
-     * flat white stone). Bright and even, so the stone reads icy white; the
-     * light of 2.0 with contrast 1.3 keeps it bright white (1.75 read as grey)
-     * while still bringing back the crisp mid-grey facets and the
-     * arrows. Camera-locked when used for stones (GemRefraction viewLocked).
-     */
-    gemTune: { intensity: 2.0, gamma: 1.3 },
-  },
-  {
-    id: "studio-small",
-    label: "Studio Small",
-    hint: "Real capture — punchy highlights",
-    preset: null,
-    file: "/env/studio_small_03_2k.hdr",
-    sky: "#e8e6e0",
-    ground: "#3a3a3d",
-  },
 ];
 
-/** Falls back rather than throwing on an id from an older saved setting. */
+/** The room everything starts in, and falls back to. */
+export const DEFAULT_ENVIRONMENT = "white-studio";
+
+/** Falls back to the default room rather than throwing on an id from an older saved setting. */
 export function environmentById(id: string): EnvironmentOption {
-  return ENVIRONMENTS.find((e) => e.id === id) ?? ENVIRONMENTS[0];
+  return (
+    ENVIRONMENTS.find((e) => e.id === id) ?? ENVIRONMENTS.find((e) => e.id === DEFAULT_ENVIRONMENT)!
+  );
 }
 
 export interface LightingSettings {
@@ -300,9 +306,9 @@ export interface LightingSettings {
  *    side against the leading commercial renders. "Gem studio" stays a choice.
  */
 export const DEFAULT_LIGHTING: LightingSettings = {
-  environment: "white-studio",
+  environment: DEFAULT_ENVIRONMENT,
   separateGemEnvironment: true,
-  gemEnvironment: "white-studio",
+  gemEnvironment: DEFAULT_ENVIRONMENT,
   environmentRotation: 0,
   environmentIntensity: 1.5,
   exposure: 1,

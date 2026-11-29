@@ -27,7 +27,12 @@ import {
   type GradientDirection,
   type RadialAt,
 } from "../background";
-import { ENVIRONMENTS, type LightingSettings } from "../lighting";
+import {
+  DEFAULT_ENVIRONMENT,
+  ENVIRONMENTS,
+  type EnvironmentOption,
+  type LightingSettings,
+} from "../lighting";
 import { NumberField } from "../ui/NumberField";
 import { PanelIntro, PanelReset } from "../ui/Panel";
 import { Select } from "../Select";
@@ -50,6 +55,14 @@ function EnvOrb({ sky, ground, size = 40 }: { sky: string; ground: string; size?
   );
 }
 
+const STUDIO_ROOMS = ENVIRONMENTS.filter((e) => e.studio);
+const SCENES = ENVIRONMENTS.filter((e) => !e.studio);
+
+/*
+ * The rooms in two groups: the studio set-ups made for jewellery, the
+ * standard one first and marked as the default, then general scenes. One
+ * radio group across both, so arrow keys and screen readers see one choice.
+ */
 function EnvGrid({
   value,
   onChange,
@@ -59,27 +72,33 @@ function EnvGrid({
   onChange: (id: string) => void;
   ariaLabel: string;
 }) {
+  const cell = (e: EnvironmentOption) => {
+    const on = e.id === value;
+    const isDefault = e.id === DEFAULT_ENVIRONMENT;
+    return (
+      <button
+        key={e.id}
+        role="radio"
+        aria-checked={on}
+        aria-label={isDefault ? `${e.label} (default)` : e.label}
+        title={e.hint}
+        className="mat-cell"
+        onClick={() => onChange(e.id)}
+      >
+        <span className={`mat-orb-ring ${on ? "mat-orb-on" : ""}`}>
+          <EnvOrb sky={e.sky} ground={e.ground} />
+        </span>
+        <span className="mat-name">{e.label}</span>
+        {isDefault && <span className="mat-meta">Default</span>}
+      </button>
+    );
+  };
   return (
-    <div className="mat-grid" role="radiogroup" aria-label={ariaLabel}>
-      {ENVIRONMENTS.map((e) => {
-        const on = e.id === value;
-        return (
-          <button
-            key={e.id}
-            role="radio"
-            aria-checked={on}
-            aria-label={e.label}
-            title={e.hint}
-            className="mat-cell"
-            onClick={() => onChange(e.id)}
-          >
-            <span className={`mat-orb-ring ${on ? "mat-orb-on" : ""}`}>
-              <EnvOrb sky={e.sky} ground={e.ground} />
-            </span>
-            <span className="mat-name">{e.label}</span>
-          </button>
-        );
-      })}
+    <div role="radiogroup" aria-label={ariaLabel}>
+      <p className="field-label">Studio lighting</p>
+      <div className="mat-grid">{STUDIO_ROOMS.map(cell)}</div>
+      <p className="field-label mt-3">Scenes</p>
+      <div className="mat-grid">{SCENES.map(cell)}</div>
     </div>
   );
 }
@@ -223,6 +242,15 @@ export function EnvironmentPanel({
             onChange={(id) => onLighting({ ...lighting, environment: id })}
             ariaLabel="Environment"
           />
+          {lighting.environment !== DEFAULT_ENVIRONMENT && (
+            <button
+              className="chip mt-2"
+              onClick={() => onLighting({ ...lighting, environment: DEFAULT_ENVIRONMENT })}
+            >
+              <RotateCcw className="size-3" />
+              Back to the standard studio
+            </button>
+          )}
 
           <p className="field-label mt-3">HDRI Settings</p>
           <NumberField
@@ -290,7 +318,7 @@ export function EnvironmentPanel({
                   onLighting({
                     ...lighting,
                     separateGemEnvironment: true,
-                    gemEnvironment: "white-studio",
+                    gemEnvironment: DEFAULT_ENVIRONMENT,
                   })
                 }
               >

@@ -68,7 +68,7 @@ import { DEFAULT_SHADOWS, type ShadowSettings } from "./shadows";
 import { SURFACE_FINISHES } from "./textures";
 import { DEFAULT_POST, type PostSettings } from "./bloom";
 import { DEFAULT_CAMERA, isPinned, type CameraSettings } from "./camera";
-import { DEFAULT_LIGHTING, ENVIRONMENTS, type LightingSettings } from "./lighting";
+import { DEFAULT_LIGHTING, environmentById, type LightingSettings } from "./lighting";
 import { DEFAULT_WATERMARK, WATERMARK_PLACEMENTS, type WatermarkSettings } from "./watermark";
 import {
   DEFAULT_GROUND,
@@ -1267,7 +1267,20 @@ export function StudioPanel({
       <Section
         icon={<ImageIcon className="size-4" />}
         title="Environment"
-        subtitle={BG_KINDS.find((k) => k.value === background.kind)?.label}
+        /*
+         * The room the piece is lit by, which is what this section is mostly
+         * about; the backdrop is named too once it is not the default stage.
+         * It used to name only the backdrop, "Atelier (default)", which read
+         * as if no lighting environment was set at all.
+         */
+        subtitle={[
+          environmentById(lighting.environment).label,
+          background.kind === "stage"
+            ? null
+            : BG_KINDS.find((k) => k.value === background.kind)?.label,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         open={open === "bg"}
         onToggle={() => toggle("bg")}
       >

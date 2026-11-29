@@ -76,7 +76,14 @@ check(
 );
 
 console.log("\n=== environment list ===");
-check(ENVIRONMENTS[0].id === "warehouse", "warehouse is still first in the list");
+check(
+  ENVIRONMENTS[0].id === DEFAULT_LIGHTING.environment && ENVIRONMENTS[0].studio === true,
+  "the default studio room leads the list, so it is the first thing seen, selected",
+);
+check(
+  ENVIRONMENTS.findIndex((e) => !e.studio) === ENVIRONMENTS.filter((e) => e.studio).length,
+  "every studio room is listed before the general scenes",
+);
 check(
   ENVIRONMENTS.some((e) => e.id === DEFAULT_LIGHTING.environment) &&
     ENVIRONMENTS.some((e) => e.id === DEFAULT_LIGHTING.gemEnvironment),
@@ -106,7 +113,10 @@ check(
   "and every other one names a preset rather than being half-declared",
 );
 check(new Set(ENVIRONMENTS.map((e) => e.id)).size === ENVIRONMENTS.length, "ids are unique");
-check(environmentById("nonsense").id === "warehouse", "an unknown id falls back, never throws");
+check(
+  environmentById("nonsense").id === DEFAULT_LIGHTING.environment,
+  "an unknown id falls back to the default studio room, never throws",
+);
 check(environmentById("tent").preset === null, "the tent is looked up correctly");
 
 console.log("\n=== the tent, as it will actually render ===");
