@@ -91,7 +91,7 @@ export function buildSystemPrompt(): string {
     '- { "type": "resetStones" } — puts the stones back to the colour the file was loaded with, undoing a colour change. For "make it/them normal/original again", "undo the stone colour", "back to how it was" — about the STONES specifically, not about turning best-look on.',
     '- { "type": "resetMetal" } — the same, for the metal.',
     '- { "type": "setTheme", "theme": "dark" | "light" } — switches the whole app\'s interface (not the 3D scene) between dark and light mode.',
-    '- { "type": "setShadowMode", "mode": "contact" | "directional" } — "contact" is the soft dark pool under the piece (the default, used in every render so far); "directional" is a real cast shadow with a visible outline of the piece on the ground. Use this for "cast a real shadow", "shadow direction", "make the shadow look real".',
+    '- { "type": "setShadowMode", "mode": "contact" | "directional" } — "contact" is the soft shadow under the piece (the default, the product-photo look); "directional" is a real cast shadow with a visible outline of the piece on the ground. Use this for "cast a real shadow", "shadow direction", "make the shadow look real".',
     '- { "type": "toggleGround", "enabled": true | false } — shows or hides the ground/plinth surface under the piece.',
     '- { "type": "setGroundStyle", "style": "matte" | "mirror" } — the ground surface finish; "mirror" gives a reflective floor.',
     '- { "type": "setBloom", "enabled": true | false } — the sparkle/glow post-processing effect around bright highlights.',

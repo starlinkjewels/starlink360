@@ -706,7 +706,7 @@ function Index() {
    * Every one of these used to be a real change from the editing defaults —
    * that stopped being true as the defaults themselves drifted to match:
    * `shadows.mode`, `post.bloom.enabled` and `lighting.gemEnvironment` are ALL
-   * already "directional" / true / "tent" out of the box now, so clicking
+   * already set out of the box now (soft shadow, bloom, studio room), so clicking
    * this produced a snapshot, a light-rig reset to values it may already have
    * held, and otherwise nothing visibly different — reported as "the button
    * does nothing," correctly. It still sets them explicitly (cheap, and a
@@ -856,7 +856,11 @@ function Index() {
 
     // Each of these is a real GPU allocation and only worth doing — or
     // waiting a frame for — when the value genuinely isn't there yet.
-    const needsDirectionalShadow = shadows.mode !== "directional";
+    //
+    // Best look puts the soft shadow under the piece back, like the default
+    // (shadows.ts); it used to switch to the hard cast shadow, which threw a
+    // dark copy of the piece sideways across the backdrop.
+    const needsSoftShadow = shadows.enabled !== true || shadows.mode !== "contact";
     // The white studio capture is the stones. best room (see lighting.ts).
     const needsGemTent = !(
       lighting.separateGemEnvironment && lighting.gemEnvironment === "white-studio"
@@ -868,9 +872,9 @@ function Index() {
         gemEnvironment: "white-studio",
       }));
 
-    if (needsDirectionalShadow) {
+    if (needsSoftShadow) {
       requestAnimationFrame(() => {
-        setShadows((current) => ({ ...current, mode: "directional" }));
+        setShadows((current) => ({ ...current, enabled: true, mode: "contact" }));
         // A second allocation still gets its own frame, separate from the
         // shadow camera's — that combination is the one confirmed to crash.
         if (needsGemTent) requestAnimationFrame(applyGemTent);

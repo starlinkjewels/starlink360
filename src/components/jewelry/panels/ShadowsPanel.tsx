@@ -2,8 +2,8 @@
  * Shadows.
  *
  * Two mechanisms, chosen explicitly rather than swapped underneath anyone. See
- * `shadows.ts` for why directional is now the default and contact is the
- * fallback, not the other way around.
+ * `shadows.ts` for why contact (the soft shadow under the piece) is the
+ * default and directional the styled option.
  */
 import { RotateCcw } from "lucide-react";
 import {
@@ -59,13 +59,13 @@ export function ShadowsPanel({
           options={[
             {
               value: "contact",
-              label: "Contact (soft pool)",
-              hint: "Cheap, always plausible, shows no shape",
+              label: "Soft, under the piece (default)",
+              hint: "The product-photo shadow",
             },
             {
               value: "directional",
-              label: "Directional (real camera)",
-              hint: "Throws the actual outline of the piece",
+              label: "Cast by a light",
+              hint: "Throws the outline of the piece across the ground",
             },
           ]}
           onChange={(v) => set({ mode: v as ShadowMode })}
@@ -75,7 +75,7 @@ export function ShadowsPanel({
         <span className="field-hint">
           {directional
             ? "A real shadow camera, rendered from the casting light. Slower, and it shows the shape of the piece."
-            : "A blurred silhouette from below. This is what every render so far has used."}
+            : "A soft shadow directly under the piece, as in a jewellery product photograph."}
         </span>
       </label>
 

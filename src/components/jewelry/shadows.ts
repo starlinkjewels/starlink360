@@ -15,13 +15,13 @@
  *    across the ground and through the gallery, which is what makes a render
  *    look photographed rather than composited.
  *
- * Directional is the default. It was not for a long time, deliberately —
- * switching the mechanism changes every existing render, and quietly
- * restyling work a client has already approved is not a change to make on
- * the user's behalf. That default was itself the problem: a dealer's first
- * look is the default, not a control they had to find, and a shapeless
- * shadow was reading as the giveaway that the piece was never actually
- * photographed. Contact is still one click away in the panel.
+ * Contact is the default: the soft shadow directly under the piece, as in a
+ * jewellery product photograph shot in a light tent from above. Directional
+ * was the default for a while, and on the client's own screen it threw a
+ * long, hard, dark copy of the ring sideways across the backdrop, which no
+ * jewellery catalogue shot looks like; they asked for the soft shadow. It is
+ * also cheaper (no shadow camera, no shadow map), which matters on phones.
+ * Directional is still one click away in the panel, for a styled shot.
  */
 
 export type ShadowMode = "contact" | "directional";
@@ -63,7 +63,7 @@ export interface ShadowSettings {
 
 export const DEFAULT_SHADOWS: ShadowSettings = {
   enabled: true,
-  mode: "directional",
+  mode: "contact",
 
   // Transcribed from DEFAULT_LIGHTING, which is where these lived before.
   opacity: 0.42,

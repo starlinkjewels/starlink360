@@ -154,8 +154,8 @@ check(!fieldsFor("point").shadow, "and a point light is not offered as the caste
 console.log("\n=== shadow settings are brought into range ===");
 {
   check(
-    DEFAULT_SHADOWS.mode === "directional",
-    "directional is the default — a real shadow camera, not a shapeless blob",
+    DEFAULT_SHADOWS.mode === "contact" && DEFAULT_SHADOWS.enabled,
+    "the soft shadow under the piece is the default, the product-photo look",
   );
   check(
     DEFAULT_SHADOWS.opacity === 0.42 &&
