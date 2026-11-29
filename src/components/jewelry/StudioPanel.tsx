@@ -131,8 +131,8 @@ const VIDEO_FPS = [24, 30, 60] as const;
 const MOBILE_MAX_FPS = 30;
 
 const BG_KINDS: { value: BackgroundKind; label: string; hint: string }[] = [
-  { value: "stage", label: "Atelier (default)", hint: "The viewer's own dark stage" },
-  { value: "solid", label: "Solid colour", hint: "One flat colour" },
+  { value: "stage", label: "Atelier", hint: "The viewer's own stage" },
+  { value: "solid", label: "Solid (default: white)", hint: "One flat colour" },
   { value: "gradient", label: "Gradient", hint: "Two colours, any direction" },
   { value: "image", label: "Image", hint: "Your own backdrop photo" },
   { value: "transparent", label: "Transparent", hint: "Cut-out PNG; video falls back to black" },

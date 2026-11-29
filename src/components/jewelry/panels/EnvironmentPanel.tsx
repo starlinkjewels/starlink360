@@ -336,8 +336,8 @@ export function EnvironmentPanel({
             <Select
               value={bg.kind}
               options={[
-                { value: "stage", label: "Atelier (default)", hint: "The viewer's own dark stage" },
-                { value: "solid", label: "Solid", hint: "One flat colour" },
+                { value: "stage", label: "Atelier", hint: "The viewer's own stage" },
+                { value: "solid", label: "Solid (default: white)", hint: "One flat colour" },
                 { value: "gradient", label: "Gradient", hint: "Up to eight stops" },
                 { value: "image", label: "Image", hint: "A preset or your own" },
                 {

@@ -77,8 +77,16 @@ export const MIN_ELEVATION = -0.35;
 
 const elev = (e: number) => Math.min(MAX_ELEVATION, Math.max(MIN_ELEVATION, e));
 
-/** The three-quarter view the viewer opens on, as a pose. */
-const HOME: CameraPose = { azimuth: 0.22, elevation: 0.18, distance: 1 };
+/**
+ * The three-quarter view the viewer opens on, as a pose: the direction
+ * [0.55, 0.42, 1] that camera.ts VIEW_DIR is (29° to the side, 20° above).
+ * Written out rather than imported so this file stays free of dependencies.
+ */
+const HOME: CameraPose = {
+  azimuth: Math.atan2(0.55, 1),
+  elevation: Math.asin(0.42 / Math.hypot(0.55, 0.42, 1)),
+  distance: 1,
+};
 
 /**
  * Ease that starts hard and settles softly, like a weighted camera head.

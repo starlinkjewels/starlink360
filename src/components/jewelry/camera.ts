@@ -86,8 +86,18 @@ export const DEFAULT_CAMERA: CameraSettings = {
 /** Breathing room around the piece so it never touches the viewport edge. */
 export const FIT_MARGIN = 1.12;
 
-/** Three-quarter view direction, pre-normalised. See the note in Viewer.tsx. */
-export const VIEW_DIR: readonly [number, number, number] = [0.2156034, 0.1764028, 0.9604151];
+/**
+ * The view the studio opens on: the jewellery photographer's three-quarter.
+ *
+ * Product-photo guides put the hero shot of a ring at about 45° to the side
+ * and a little above, so the face of the stone, the depth of the setting and
+ * the profile of the shank show at once. This is the Photos section's own
+ * "Three-quarter" angle (studio.ts ANGLE_PRESETS, [0.55, 0.42, 1]): 29° to the
+ * side, 20° above. It used to open at 13° and 10°, nearly straight on, where a
+ * solitaire's head was a small bump on top of a thin oval of band.
+ * Pre-normalised.
+ */
+export const VIEW_DIR: readonly [number, number, number] = [0.4522653, 0.3453662, 0.8223006];
 
 export interface Framing {
   /** How far the camera sits from the centre of the piece. */

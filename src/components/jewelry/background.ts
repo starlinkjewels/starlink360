@@ -87,8 +87,15 @@ export interface Background {
   imagePlacement?: ImagePlacement;
 }
 
+/*
+ * Pure white, RGB 255: the e-commerce standard for a jewellery product photo
+ * (Amazon requires it for a jewellery main image, and Shopify, Etsy and Google
+ * Shopping all expect it), so a download is ready to list as it is. The
+ * default used to be the stage, which is light grey on screen but painted a
+ * dark purple gradient into every downloaded photo.
+ */
 export const DEFAULT_BACKGROUND: Background = {
-  kind: "stage",
+  kind: "solid",
   color: "#ffffff",
   from: "#2a2333",
   to: "#0b0910",

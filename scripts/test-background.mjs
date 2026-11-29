@@ -49,7 +49,15 @@ check(
   backgroundCss(grad),
 );
 
-check(backgroundCss(DEFAULT_BACKGROUND) === null, "stage defers to the sheet's own styling");
+check(
+  backgroundCss({ ...DEFAULT_BACKGROUND, kind: "stage" }) === null,
+  "stage defers to the sheet's own styling",
+);
+check(
+  DEFAULT_BACKGROUND.kind === "solid" && DEFAULT_BACKGROUND.color.toLowerCase() === "#ffffff",
+  "the default is pure white, the e-commerce product-photo standard",
+);
+check(backgroundCss(DEFAULT_BACKGROUND) === "#ffffff", "and the stage shows it as white");
 check(
   backgroundCss({ ...DEFAULT_BACKGROUND, kind: "image", image: null }) === null,
   "image with nothing uploaded defers rather than painting black",
