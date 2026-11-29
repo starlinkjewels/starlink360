@@ -60,6 +60,8 @@ import {
   applyAspect,
   cameraPosition,
   frameFit,
+  SCREEN_FILL,
+  VIEW_DIR,
   type CameraSettings,
 } from "./camera";
 import { DEFAULT_LIGHTING, environmentById, type LightingSettings } from "./lighting";
@@ -100,9 +102,10 @@ function Framing({
   useEffect(() => {
     if (!fit) return;
 
-    // Same call the export path makes, so the download matches the viewport.
+    // Same call the export path makes, so the download matches the viewport,
+    // framed from the opening three-quarter, a little looser for the toolbar.
     const aspect = size.width / Math.max(size.height, 1);
-    const framing = frameFit(fit, settings, aspect);
+    const framing = frameFit(fit, settings, aspect, { dir: VIEW_DIR, fill: SCREEN_FILL });
 
     /*
      * A pinned position wins over the framing. Both go through one helper so

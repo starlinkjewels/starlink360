@@ -37,6 +37,51 @@ const EMPTY_STAMPS: Stamp[] = [];
  *  the prong effect for no reason. */
 const EMPTY_PRONG_HEIGHTS: ProngHeights = {};
 
+/** Most points kept for framing; plenty for a silhouette, cheap to project. */
+const MAX_FIT_POINTS = 4096;
+
+/**
+ * A spread sample of the piece's vertices, in the same world frame as its
+ * bounding box, for framing the real silhouette (camera.ts frameFit).
+ *
+ * Every mesh's vertices are walked with one shared stride, so a dense head
+ * and a sparse band are both represented; an instanced mesh contributes its
+ * bounding-box corners. On a mesh of tens of thousands of vertices the gap
+ * between samples is far below the frame's margin, so nothing is cut off.
+ */
+function silhouettePoints(object: THREE.Object3D): Float32Array | undefined {
+  object.updateMatrixWorld(true);
+  let total = 0;
+  object.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && !(o as THREE.InstancedMesh).isInstancedMesh && o.visible) {
+      total += mesh.geometry.getAttribute("position")?.count ?? 0;
+    }
+  });
+  const stride = Math.max(1, Math.ceil(total / MAX_FIT_POINTS));
+  const out: number[] = [];
+  const v = new THREE.Vector3();
+  object.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !o.visible) return;
+    if ((o as THREE.InstancedMesh).isInstancedMesh) {
+      const box = new THREE.Box3().setFromObject(o);
+      if (box.isEmpty()) return;
+      for (const x of [box.min.x, box.max.x])
+        for (const y of [box.min.y, box.max.y])
+          for (const z of [box.min.z, box.max.z]) out.push(x, y, z);
+      return;
+    }
+    const pos = mesh.geometry.getAttribute("position");
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i += stride) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      out.push(v.x, v.y, v.z);
+    }
+  });
+  return out.length ? new Float32Array(out) : undefined;
+}
+
 /** What the camera needs to frame a piece. */
 export interface Fit {
   /** Bounding-sphere radius — shadows and zoom limits. */
@@ -45,6 +90,11 @@ export interface Fit {
   radiusXZ: number;
   /** Half extent in Y. */
   halfHeight: number;
+  /** Half extents in X and Z, so a still view can frame the box exactly. */
+  halfX?: number;
+  halfZ?: number;
+  /** A sample of the piece's own vertices, for framing its real silhouette. */
+  points?: Float32Array;
   /** Full extent on each axis, in the model's own units — what Model
    *  Dimensions scales by the calibrated mm-per-unit to show a real size. */
   width: number;
@@ -280,6 +330,10 @@ export function DressedScene({
       radius,
       radiusXZ: Math.hypot(halfX, halfZ) || radius,
       halfHeight: Math.max(Math.abs(box.min.y), Math.abs(box.max.y)) || radius,
+      // The box itself, so a still view frames it exactly (camera.ts frameFit).
+      halfX: halfX || radius,
+      halfZ: halfZ || radius,
+      points: silhouettePoints(object),
       width: size.x,
       height: size.y,
       depth: size.z,

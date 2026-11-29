@@ -17,6 +17,8 @@ import {
   UP_AXES,
   upAxisRotation,
   FIT_MARGIN,
+  PHOTO_FILL,
+  SCREEN_FILL,
   VIEW_DIR,
   applyAspect,
   cameraPosition,
@@ -94,6 +96,109 @@ console.log("\n=== the margin is real, not accidental slack ===");
     "orthographic margin is exactly FIT_MARGIN",
     `${(halfH / PENDANT.halfHeight).toFixed(4)}x`,
   );
+}
+
+console.log("\n=== framed from a known angle: fills the frame, never cut off ===");
+{
+  /*
+   * Project the bounding cylinder (what the fit promises to contain) through a
+   * real perspective camera on that direction, and measure how much of the
+   * frame its furthest point reaches: never past the edge, and close to the
+   * fill asked for, which is the product-photo 85%.
+   */
+  const ANGLES = {
+    "three-quarter": VIEW_DIR,
+    front: [0, 0, 1],
+    side: [1, 0, 0.02],
+    top: [0, 1, 0.05],
+  };
+  const reach = (fit, dir, aspect, fill) => {
+    const settings = DEFAULT_CAMERA;
+    const { distance } = frameFit(fit, settings, aspect, { dir, fill });
+    const len = Math.hypot(...dir);
+    const fw = dir.map((v) => v / len);
+    let rx = fw[2];
+    let rz = -fw[0];
+    const rl = Math.hypot(rx, rz);
+    if (rl < 1e-6) [rx, rz] = [1, 0];
+    else [rx, rz] = [rx / rl, rz / rl];
+    const up = [fw[1] * rz, fw[2] * rx - fw[0] * rz, -fw[1] * rx];
+    const tanV = Math.tan((settings.fov * Math.PI) / 360);
+    let worst = 0;
+    for (let i = 0; i < 360; i++) {
+      const a = (i / 360) * Math.PI * 2;
+      for (const y of [-fit.halfHeight, fit.halfHeight]) {
+        const p = [fit.radiusXZ * Math.cos(a), y, fit.radiusXZ * Math.sin(a)];
+        const depth = distance - (p[0] * fw[0] + p[1] * fw[1] + p[2] * fw[2]);
+        const sx = Math.abs(p[0] * rx + p[2] * rz) / (depth * tanV * aspect);
+        const sy = Math.abs(p[0] * up[0] + p[1] * up[1] + p[2] * up[2]) / (depth * tanV);
+        worst = Math.max(worst, sx, sy);
+      }
+    }
+    return worst;
+  };
+  for (const [name, fit] of [
+    ["pendant", PENDANT],
+    ["bangle", BANGLE],
+  ]) {
+    for (const [angle, dir] of Object.entries(ANGLES)) {
+      for (const [shape, aspect] of [
+        ["1:1", 1],
+        ["9:16", 9 / 16],
+        ["16:9", 16 / 9],
+      ]) {
+        const r = reach(fit, dir, aspect, PHOTO_FILL);
+        check(
+          r <= 1 + 1e-6 && r > PHOTO_FILL - 0.03,
+          `${name} ${angle} ${shape} fills ${(r * 100).toFixed(1)}% of the frame`,
+        );
+      }
+    }
+  }
+  check(
+    PHOTO_FILL >= 0.85 && PHOTO_FILL < 0.95,
+    "a photo fills about 85% (product-photo standard)",
+  );
+  check(SCREEN_FILL < PHOTO_FILL, "the screen leaves room for the toolbar over the stage");
+  // A ring standing on edge: thin front to back, so framed by its box.
+  {
+    const RING = { radius: 1.3, radiusXZ: 1.01, halfHeight: 1.2, halfX: 1, halfZ: 0.15 };
+    const settings = DEFAULT_CAMERA;
+    const tanV = Math.tan((settings.fov * Math.PI) / 360);
+    for (const [shape, aspect] of [
+      ["1:1", 1],
+      ["9:16", 9 / 16],
+      ["16:9", 16 / 9],
+    ]) {
+      const { distance } = frameFit(RING, settings, aspect, { dir: VIEW_DIR });
+      const fw = VIEW_DIR;
+      const rl = Math.hypot(fw[2], fw[0]);
+      const [rx, rz] = [fw[2] / rl, -fw[0] / rl];
+      const up = [fw[1] * rz, fw[2] * rx - fw[0] * rz, -fw[1] * rx];
+      let worst = 0;
+      for (const sx of [-1, 1])
+        for (const sy of [-1, 1])
+          for (const sz of [-1, 1]) {
+            const p = [sx * RING.halfX, sy * RING.halfHeight, sz * RING.halfZ];
+            const depth = distance - (p[0] * fw[0] + p[1] * fw[1] + p[2] * fw[2]);
+            const x = Math.abs(p[0] * rx + p[2] * rz) / (depth * tanV * aspect);
+            const y = Math.abs(p[0] * up[0] + p[1] * up[1] + p[2] * up[2]) / (depth * tanV);
+            worst = Math.max(worst, x, y);
+          }
+      check(
+        worst <= 1 + 1e-6 && worst > PHOTO_FILL - 0.03,
+        `a ring on edge, three-quarter ${shape}, fills ${(worst * 100).toFixed(1)}% by its box`,
+      );
+    }
+    const byCylinder = frameFit({ ...RING, halfX: undefined, halfZ: undefined }, settings, 1, {
+      dir: VIEW_DIR,
+    }).distance;
+    const byBox = frameFit(RING, settings, 1, { dir: VIEW_DIR }).distance;
+    check(byBox < byCylinder, "the box frames a ring on edge closer than the cylinder");
+  }
+  const loose = frameFit(PENDANT, DEFAULT_CAMERA, 1).distance;
+  const tight = frameFit(PENDANT, DEFAULT_CAMERA, 1, { dir: VIEW_DIR }).distance;
+  check(tight < loose, "framing from a known angle is tighter than the any-angle fit");
 }
 
 console.log("\n=== a narrow frame pulls back, a wide one does not ===");

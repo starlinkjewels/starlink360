@@ -181,7 +181,7 @@ export function StudioRig({
       },
 
       angleView(angle) {
-        const dist = fitDistance(fit, settings, 1) * (angle.zoom ?? 1);
+        const dist = fitDistance(fit, settings, 1, { dir: angle.dir }) * (angle.zoom ?? 1);
         const p = new THREE.Vector3(...angle.dir).normalize().multiplyScalar(dist);
         return {
           id: angle.id,

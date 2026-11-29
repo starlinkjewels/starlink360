@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Fit } from "./Model";
 import { paintBackground, paintForeground, type ResolvedBackground } from "./background";
-import { applyAspect, frameFit, type CameraSettings } from "./camera";
+import { applyAspect, frameFit, type CameraSettings, type FitOptions } from "./camera";
 import { hideOverlays } from "./selection";
 import { DEFAULT_WATERMARK, paintWatermark, type WatermarkSettings } from "./watermark";
 
@@ -46,8 +46,13 @@ export const ANGLE_PRESETS: AnglePreset[] = [
  * — this maths used to be duplicated here, which was survivable with one
  * projection and would silently break the moment orthographic arrived.
  */
-export function fitDistance(fit: Fit, settings: CameraSettings, aspect: number): number {
-  return frameFit(fit, settings, aspect).distance;
+export function fitDistance(
+  fit: Fit,
+  settings: CameraSettings,
+  aspect: number,
+  options?: FitOptions,
+): number {
+  return frameFit(fit, settings, aspect, options).distance;
 }
 
 /** Places the camera on a preset, framed for the target aspect ratio. */
@@ -58,7 +63,7 @@ export function applyAngle(
   aspect: number,
   settings: CameraSettings,
 ) {
-  const framing = frameFit(fit, settings, aspect);
+  const framing = frameFit(fit, settings, aspect, { dir: preset.dir });
   const dist = framing.distance * (preset.zoom ?? 1);
   const dir = new THREE.Vector3(...preset.dir).normalize();
   camera.position.copy(dir).multiplyScalar(dist);

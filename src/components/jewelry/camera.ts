@@ -12,6 +12,21 @@ export interface FitExtent {
   radiusXZ: number;
   /** Half extent in Y. */
   halfHeight: number;
+  /**
+   * Half extents in X and Z, about the centre. With these the piece is framed
+   * by its box, which hugs a ring standing on edge (thin front to back) far
+   * more closely than the cylinder about Y. Optional: without them, the
+   * cylinder.
+   */
+  halfX?: number;
+  halfZ?: number;
+  /**
+   * Points on the piece itself (x, y, z triples, a few thousand at most), so
+   * a still view frames its real silhouette. A box is a poor stand-in for a
+   * ring: its top corners stand well clear of a narrow head and a round band,
+   * and fitting them left the ring filling barely 60% of the frame.
+   */
+  points?: Float32Array;
 }
 
 /*
@@ -111,14 +126,122 @@ export interface Framing {
   orthoHalfHeight?: number;
 }
 
+/*
+ * How much of the frame the piece fills, when the camera direction is known.
+ *
+ * Product-photo practice (Amazon's main-image rule, the marketplace guides)
+ * is for the piece to fill about 85% of the frame. A downloaded photo gets
+ * that. The live screen stops a little short, because the floating toolbar
+ * sits over the bottom of the stage and would otherwise cover the shank.
+ *
+ * The fill is of the piece's own points (or, without them, its bounding box,
+ * or the cylinder about Y). It is exact for that shape, seen
+ * from that direction, so nothing is ever cut off.
+ */
+export const PHOTO_FILL = 0.86;
+export const SCREEN_FILL = 0.76;
+
+export interface FitOptions {
+  /** Direction from the piece to the camera; length is ignored. */
+  dir?: readonly [number, number, number];
+  /** Share of the frame the piece fills, 0-1. Only used with `dir`. */
+  fill?: number;
+}
+
+/**
+ * The exact fit of the bounding cylinder seen from `dir`.
+ *
+ * Without a direction the framing has to hold from anywhere (a turntable, a
+ * camera move), so it allows for the worst case, which on the three-quarter
+ * view left the piece filling barely 70% of the frame. With one, each corner
+ * of the box (or each point of the cylinder's two rims) is projected into the
+ * camera's own axes and the camera stands just far enough back that the
+ * furthest one lands on the edge of the fill.
+ */
+function directedFit(
+  fit: FitExtent,
+  settings: CameraSettings,
+  aspect: number,
+  dir: readonly [number, number, number],
+  fill: number,
+): { distance: number; orthoHalfHeight: number } {
+  const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+  const f = [dir[0] / len, dir[1] / len, dir[2] / len];
+  // Right = worldUp × forward; looking straight down, any horizontal will do.
+  let rx = f[2];
+  let rz = -f[0];
+  const rl = Math.hypot(rx, rz);
+  if (rl < 1e-6) {
+    rx = 1;
+    rz = 0;
+  } else {
+    rx /= rl;
+    rz /= rl;
+  }
+  // Up = forward × right.
+  const u = [f[1] * rz, f[2] * rx - f[0] * rz, -f[1] * rx];
+
+  const tanV = Math.tan((settings.fov * Math.PI) / 360) * fill;
+  const tanH = tanV * Math.max(aspect, 1e-6);
+  const h = fit.halfHeight;
+  const points: [number, number, number][] = [];
+  if (fit.points && fit.points.length >= 3) {
+    const p = fit.points;
+    for (let i = 0; i + 2 < p.length; i += 3) points.push([p[i], p[i + 1], p[i + 2]]);
+  } else if (fit.halfX !== undefined && fit.halfZ !== undefined) {
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (const sz of [-1, 1]) points.push([sx * fit.halfX, sy * h, sz * fit.halfZ]);
+  } else {
+    const STEPS = 72;
+    for (let i = 0; i < STEPS; i++) {
+      const a = (i / STEPS) * Math.PI * 2;
+      const px = fit.radiusXZ * Math.cos(a);
+      const pz = fit.radiusXZ * Math.sin(a);
+      points.push([px, -h, pz], [px, h, pz]);
+    }
+  }
+  let distance = 0;
+  let halfH = 0;
+  for (const [px, py, pz] of points) {
+    const depth = px * f[0] + py * f[1] + pz * f[2];
+    const x = Math.abs(px * rx + pz * rz);
+    const y = Math.abs(px * u[0] + py * u[1] + pz * u[2]);
+    distance = Math.max(distance, depth + y / tanV, depth + x / tanH);
+    halfH = Math.max(halfH, y, x / Math.max(aspect, 1e-6));
+  }
+  return { distance, orthoHalfHeight: halfH / fill };
+}
+
 /**
  * Where to put the camera, and how deep to make it, to frame the whole piece.
  *
  * `aspect` is width / height of whatever is being rendered into — the viewport
  * live, the export dimensions when downloading. They differ constantly: a 9:16
  * reel taken from a landscape window.
+ *
+ * With `options.dir` (a still view from a known angle) the piece is framed
+ * exactly to `options.fill`; without, it is framed to hold from any angle.
  */
-export function frameFit(fit: FitExtent, settings: CameraSettings, aspect: number): Framing {
+export function frameFit(
+  fit: FitExtent,
+  settings: CameraSettings,
+  aspect: number,
+  options: FitOptions = {},
+): Framing {
+  if (options.dir) {
+    const d = directedFit(fit, settings, aspect, options.dir, options.fill ?? PHOTO_FILL);
+    if (settings.projection === "orthographic") {
+      const distance = Math.max(fit.radius * 4, MIN_DISTANCE);
+      return {
+        distance,
+        orthoHalfHeight: Math.max(d.orthoHalfHeight, MIN_DISTANCE),
+        ...clipPlanes(distance, settings, fit.radius),
+      };
+    }
+    const distance = Math.max(d.distance, MIN_DISTANCE);
+    return { distance, ...clipPlanes(distance, settings, fit.radius) };
+  }
   if (settings.projection === "orthographic") {
     /*
      * An orthographic camera has no perspective, so distance does not change
